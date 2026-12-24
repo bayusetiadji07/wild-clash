@@ -4,7 +4,7 @@ import { actions, useApp } from '../app.ts';
 import { Btn, GuestTag, Head } from './App.tsx';
 
 const WORD = { win: 'Menang', loss: 'Kalah', draw: 'Seri' } as const;
-const MODE = { quick: 'Quick Match', private: 'Private Room' } as const;
+const MODE = { quick: 'Quick Match', private: 'Private Room', lan: 'VS Lokal' } as const;
 const when = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const day = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 const num = new Intl.NumberFormat('id-ID');
@@ -46,7 +46,7 @@ export function ProfileScreen() {
           {p.chars.map((c) => <div key={c.char} className={`use ${c.char}`}><span>{charName(c.char)}</span><div><i style={{ width: `${(c.total / p.chars[0].total) * 100}%` }} /></div><span>{c.total} main, {c.wins} menang</span></div>)}
         </section>}
         <section><h2>Riwayat</h2>
-          {!log?.items.length ? <p>Belum ada match online. Mainkan Quick Match atau Private Room, lalu hasilnya muncul di sini. Training tidak dihitung.</p>
+          {!log?.items.length ? <p>Belum ada match online. Mainkan VS Lokal, Quick Match, atau Private Room, lalu hasilnya muncul di sini. Training tidak dihitung.</p>
             : <ol className="log">{log.items.map((h) => (
               <li key={h.matchId} className={h.outcome}>
                 <b>{WORD[h.outcome]}</b><span>{charName(h.me.char)} lawan {h.foe.name} ({charName(h.foe.char)})</span>

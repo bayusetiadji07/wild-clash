@@ -1,4 +1,4 @@
-import { IN, MAX_HP, INTRO_TICKS, unpackMatch } from '@wild-clash/shared';
+import { IN, INPUT_MASK, MAX_HP, INTRO_TICKS, unpackMatch } from '@wild-clash/shared';
 import { describe, expect, it } from 'vitest';
 import { RateLimit, checkName, newGuest, sign, verify } from '../src/guest.ts';
 import { MatchRunner } from '../src/runner.ts';
@@ -28,7 +28,7 @@ describe('MatchRunner', () => {
   const live = () => { const r = new MatchRunner('ragnar', 'fenrir'); for (let i = 0; i < INTRO_TICKS; i++) r.tick(); r.state.f[0].x = -0.45; r.state.f[1].x = 0.45; return r; };
   it('menolak input palsu tanpa mengubah state', () => {
     const r = live(), before = JSON.stringify(r.state);
-    const forged = [null, 1, 'x', {}, [], [1], [1, 2, 3], [1, -1], [1, 512], [1, 2 ** 32 + 16], [1.5, 1], [1, 1.5], ['1', 1], [NaN, 1], [1, NaN], [0, 1], [-4, 1], [99999, 1], { damage: 999 }, [{ hp: 0 }, 1]];
+    const forged = [null, 1, 'x', {}, [], [1], [1, 2, 3], [1, -1], [1, INPUT_MASK + 1], [1, 2 ** 32 + 16], [1.5, 1], [1, 1.5], ['1', 1], [NaN, 1], [1, NaN], [0, 1], [-4, 1], [99999, 1], { damage: 999 }, [{ hp: 0 }, 1]];
     for (const m of forged) expect(r.push(0, m)).toBe(false);
     expect(r.rejected[0]).toBe(forged.length);
     expect(JSON.stringify(r.state)).toBe(before);

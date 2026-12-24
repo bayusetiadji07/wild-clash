@@ -3,7 +3,7 @@ import { R, block, empty, face, kit, markers, rr, type ArenaNode } from './arena
 import { add, blob, clamp, cone, hex, merge, mix, mul, noise, norm, sculpt, smooth, sub, type MeshData, type Paint, type Prim, type V3 } from './sculpt.ts';
 
 const stoneA = hex('#8f8c80'), stoneB = hex('#5c6463'), moss = hex('#4c7d2b'), sun = hex('#cdb48c');
-function stoneTint(p: V3, up: number, base: V3): V3 {
+export function stoneTint(p: V3, up: number, base: V3): V3 {
   const g = noise([p[0] * 1.1, p[1] * 1.1, p[2] * 1.1]) * 0.5 + noise([p[0] * 5, p[1] * 5, p[2] * 5]) * 0.25;
   return mix(mix(base, stoneB, clamp(0.3 + g)), moss, smooth(0.12, 0.5, g + (up > 0.5 ? 0.12 : -0.12)) * 0.75);
 }
@@ -49,14 +49,14 @@ function tree(at: V3, h: number): ArenaNode[] {
   return [{ name: 'trunk', mesh: sculpt(pr, { cell: 0.11 }), material: 'bark', at }, { name: 'sway_canopy', mesh, material: 'leaf', at: add(at, [0.15, h + 0.3, 0]) }];
 }
 /** Kepala penjaga kuil: raut kucing besar bergaya totem. */
-function guardian(): MeshData {
+export function guardian(cell = 0.04): MeshData {
   const s: Paint = (p) => mul(stoneTint(p, p[1] > 1.6 ? 1 : 0, mix(stoneA, sun, 0.3)), 0.72);
   const dark: Paint = () => hex('#2b2a20');
   const pr: Prim[] = [blob('', [0, 0.9, 0], [0.85, 0.9, 0.7], s, 0.15), blob('', [0, 0.55, 0.55], [0.5, 0.36, 0.42], s, 0.12), blob('', [0, 0.8, 0.95], [0.2, 0.13, 0.12], s, 0.05),
     blob('', [0, 0.36, 0.86], [0.33, 0.07, 0.2], dark, 0.03)];
   for (const x of [-1, 1]) pr.push(blob('', [x * 0.62, 1.72, -0.05], [0.27, 0.33, 0.16], s, 0.08), blob('', [x * 0.35, 1.2, 0.56], [0.33, 0.11, 0.17], s, 0.05, [0, 0, x * 18]), blob('', [x * 0.32, 1.0, 0.62], [0.15, 0.1, 0.08], dark, 0.02),
     cone('', [x * 0.24, 0.42, 0.9], [x * 0.25, 0.12, 0.96], 0.07, 0.015, () => hex('#cfc7a6'), 0.02), ...[0, 1, 2].map((i) => cone('', [x * 0.62, 0.75 - i * 0.18, 0.3], [x * 1.0, 0.62 - i * 0.22, 0.1], 0.09, 0.03, s, 0.05)));
-  return sculpt(pr, { cell: 0.04, detail: 0.012 });
+  return sculpt(pr, { cell, detail: 0.012 });
 }
 
 export function jungleTemple(): ArenaNode[] {

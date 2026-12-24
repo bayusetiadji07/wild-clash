@@ -8,14 +8,14 @@ import {
   MAX_SEPARATION, PUSH_HALF, ROUND_END_TICKS, ROUND_SECONDS, ROUNDS_TO_WIN, START_X,
   SUDDEN_DEATH_SECONDS, TICK_RATE,
 } from './config.ts';
-import { CHARACTERS, type Box, type CharacterDef, type HitWindow, type Move, type MoveId } from './characters.ts';
+import { CHARACTERS, holdAt, liftAt, type Box, type CharacterDef, type HitWindow, type Move, type MoveId } from './characters.ts';
 
 export const STATUS = [
   'idle', 'walkF', 'walkB', 'run', 'backdash', 'jump', 'block', 'blockstun', 'attack',
-  'hitstun', 'launched', 'grabbed', 'knockdown', 'getup', 'victory', 'defeat',
+  'hitstun', 'launched', 'grabbed', 'knockdown', 'getup', 'victory', 'defeat', 'crouch',
 ] as const;
 export type Status = (typeof STATUS)[number];
-export const MOVE_IDS: MoveId[] = ['light', 'light2', 'heavy', 'air', 'special', 'ultimate', 'grab'];
+export const MOVE_IDS: MoveId[] = ['light', 'light2', 'heavy', 'air', 'special', 'ultimate', 'grab', 'low', 'sweep', 'rise', 'airKick', 'throw'];
 export const PHASES = ['intro', 'fight', 'roundEnd', 'matchEnd'] as const;
 export type Phase = (typeof PHASES)[number];
 
@@ -32,6 +32,7 @@ export interface Fighter {
   contact: boolean; // move sekarang sudah mengenai / diblok
   stun: number;
   airActed: boolean;
+  low: boolean; // sedang jongkok, juga saat menahan serangan
   combo: number; // pukulan beruntun yang sedang diterima
   comboDmg: number;
   invuln: number;
@@ -63,13 +64,14 @@ export type SimEvent =
   | { type: 'hit'; by: number; move: MoveId; strong: boolean; x: number; y: number; damage: number; combo: number }
   | { type: 'block'; by: number; move: MoveId; x: number; y: number }
   | { type: 'swing'; by: number; move: MoveId }
-  | { type: 'jump' | 'land' | 'down'; by: number }
+  /** 'seize' = cengkeraman berhasil; bantingannya menyusul. */
+  | { type: 'jump' | 'land' | 'down' | 'seize'; by: number }
   | { type: 'clash'; x: number }
   | { type: 'fight' | 'suddenDeath' }
   | { type: 'ko' | 'timeUp'; winner: number }
   | { type: 'matchEnd'; winner: number };
 
-const GROUND_FREE: ReadonlySet<Status> = new Set(['idle', 'walkF', 'walkB', 'run', 'block']);
+const GROUND_FREE: ReadonlySet<Status> = new Set(['idle', 'walkF', 'walkB', 'run', 'block', 'crouch']);
 export const isFree = (f: Fighter) => GROUND_FREE.has(f.status);
 export const defOf = (f: Fighter): CharacterDef => CHARACTERS[f.char];
 export const moveOf = (f: Fighter): Move | null => (f.move ? defOf(f).moves[f.move] : null);
@@ -78,7 +80,7 @@ function newFighter(char: string, side: 0 | 1): Fighter {
   return {
     char, x: side ? START_X : -START_X, y: 0, vx: 0, vy: 0, facing: side ? -1 : 1,
     hp: MAX_HP, meter: 0, status: 'idle', t: 0, move: null, hitMask: 0, contact: false, stun: 0,
-    airActed: false, combo: 0, comboDmg: 0, invuln: 0, buf: null, bufT: 0, prev: 0, tapDir: 0, tapT: 0,
+    airActed: false, low: false, combo: 0, comboDmg: 0, invuln: 0, buf: null, bufT: 0, prev: 0, tapDir: 0, tapT: 0,
     wins: 0, dealt: 0, bestCombo: 0,
   };
 }
@@ -98,32 +100,42 @@ function setStatus(f: Fighter, status: Status) {
   f.status = status;
   f.t = 0;
   if (status !== 'attack') { f.move = null; f.hitMask = 0; f.contact = false; }
+  if (status !== 'crouch' && status !== 'block' && status !== 'blockstun') f.low = false;
 }
 
 function startMove(f: Fighter, id: MoveId, i: number, ev: SimEvent[]) {
   f.meter -= defOf(f).moves[id].meterCost;
   f.status = 'attack'; f.t = 0; f.move = id; f.hitMask = 0; f.contact = false;
-  f.buf = null; f.bufT = 0;
-  if (id !== 'air') f.vx = 0;
+  f.buf = null; f.bufT = 0; f.low = false;
+  if (id === 'air' || id === 'airKick') f.airActed = true; else f.vx = 0;
+  if (id === 'rise') {
+    // Dimulai saat sudah telanjur melompat: tubuh ditarik ke tanah dulu supaya pukulannya tetap naik dari bawah.
+    f.vy = -f.y / (defOf(f).moves.rise.hop![0][0] * DT);
+    f.airActed = false;
+  }
   ev.push({ type: 'swing', by: i, move: id });
 }
 
-/** Tombol baru ditekan → aksi, dengan prioritas untuk aksi yang paling mahal. */
-function readAction(pressed: number): MoveId | null {
+/** Tombol baru ditekan → aksi, dengan prioritas untuk aksi yang paling mahal. Arah yang ditahan mengubah Light dan Heavy. */
+function readAction(pressed: number, held: number): MoveId | null {
   if (pressed & IN.ULT) return 'ultimate';
   if (pressed & IN.SPECIAL) return 'special';
   if (pressed & IN.GRAB) return 'grab';
-  if (pressed & IN.HEAVY) return 'heavy';
-  if (pressed & IN.LIGHT) return 'light';
+  if (pressed & IN.HEAVY) return held & IN.DOWN ? 'sweep' : 'heavy';
+  if (pressed & IN.LIGHT) return held & IN.DOWN ? 'low' : held & IN.JUMP ? 'rise' : 'light';
   return null;
 }
 
+/** Di udara, arah tidak berlaku: Light selalu pukulan udara dan Heavy selalu tendangan udara. */
+const airborneMove = (b: MoveId): MoveId | null => (b === 'light' || b === 'low' || b === 'rise' ? 'air' : b === 'heavy' || b === 'sweep' ? 'airKick' : null);
+/** Naik yang ditekan lebih dulu daripada Light tetap terbaca sebagai pukulan naik. Di stik HP jarak kedua jari biasanya sekitar 0,1 detik. */
+const RISE_GRACE = 10;
 const affordable = (f: Fighter, id: MoveId) => f.meter >= defOf(f).moves[id].meterCost;
 
 /** Dibaca juga saat hitstop supaya tekanan tombol tidak hilang. */
 function bufferInput(f: Fighter, input: number) {
   const pressed = input & ~f.prev;
-  const act = readAction(pressed);
+  const act = readAction(pressed, input);
   if (act) { f.buf = act; f.bufT = INPUT_BUFFER; }
   return pressed;
 }
@@ -143,9 +155,12 @@ function control(s: MatchState, i: number, input: number, pressed: number, ev: S
 
   if (isFree(f)) {
     f.facing = o.x >= f.x ? 1 : -1;
-    if (f.buf && affordable(f, f.buf)) return startMove(f, f.buf, i, ev);
-    if (input & IN.BLOCK) {
-      if (f.status !== 'block') setStatus(f, 'block');
+    const jumpKick = f.buf === 'heavy' && (input & IN.JUMP) !== 0; // naik + Heavy: melompat dulu, lalu menendang
+    if (f.buf && !jumpKick && affordable(f, f.buf)) return startMove(f, f.buf, i, ev);
+    if (input & (IN.BLOCK | IN.DOWN)) {
+      const st = input & IN.BLOCK ? 'block' : 'crouch';
+      if (f.status !== st) setStatus(f, st);
+      f.low = (input & IN.DOWN) !== 0;
       f.vx = 0;
       return;
     }
@@ -177,15 +192,15 @@ function control(s: MatchState, i: number, input: number, pressed: number, ev: S
     return;
   }
 
-  if (f.status === 'jump' && f.buf && !f.airActed && (f.buf === 'light' || f.buf === 'heavy')) {
-    f.airActed = true;
-    return startMove(f, 'air', i, ev);
+  if (f.status === 'jump' && f.buf && !f.airActed) {
+    const act = f.buf === 'rise' && f.t <= RISE_GRACE ? 'rise' : airborneMove(f.buf);
+    if (act) return startMove(f, act, i, ev);
   }
 
   if (f.status === 'attack' && f.contact && f.buf) {
     const m = moveOf(f)!;
-    // Menekan Light lagi setelah Light mengenai = sambungan kedua.
-    const want: MoveId = f.buf === 'light' && f.move === 'light' ? 'light2' : f.buf;
+    // Menekan Light lagi setelah pukulan pertama mengenai = sambungan kedua.
+    const want: MoveId = m.aerial ? airborneMove(f.buf) ?? f.buf : f.buf === 'light' && (f.move === 'light' || f.move === 'low') ? 'light2' : f.buf;
     if (m.cancels.includes(want) && affordable(f, want)) startMove(f, want, i, ev);
   }
 }
@@ -199,13 +214,13 @@ function advance(s: MatchState, i: number, ev: SimEvent[]) {
   switch (f.status) {
     case 'attack': {
       const m = moveOf(f)!;
-      if (f.move !== 'air') {
-        const drive = m.drive?.find(([a, b]) => f.t >= a && f.t <= b);
-        // Setelah mengenai, jurus tembus tetap meluncur; jurus lain berhenti agar tidak menempel.
-        f.vx = drive ? f.facing * drive[2] : 0;
-        if (m.hop && f.t === m.hop[0]) f.vy = m.hop[1];
-        if (f.t >= m.total) setStatus(f, 'idle');
-      } else if (f.t >= m.total) setStatus(f, 'jump');
+      const drive = m.drive?.find(([a, b]) => f.t >= a && f.t <= b);
+      // Setelah mengenai, jurus tembus tetap meluncur; jurus lain berhenti agar tidak menempel. Serangan udara membawa laju lompatannya.
+      if (drive) f.vx = f.facing * drive[2]; else if (!m.aerial) f.vx = 0;
+      const hop = m.hop?.find(([at]) => at === f.t);
+      if (hop) f.vy = hop[1];
+      if (m.hold) f.y = liftAt(m.hold, f.t);
+      if (f.t >= m.total) setStatus(f, m.aerial ? 'jump' : 'idle');
       break;
     }
     case 'backdash':
@@ -225,14 +240,8 @@ function advance(s: MatchState, i: number, ev: SimEvent[]) {
       f.vx = 0;
       if (f.t >= 24) { setStatus(f, 'idle'); f.invuln = 10; }
       break;
-    case 'grabbed':
-      f.vx = 0;
-      if (f.t >= f.stun) {
-        const o = s.f[1 - i];
-        setStatus(f, 'launched');
-        f.vy = 5.2;
-        f.vx = o.facing * 4.4;
-      }
+    case 'grabbed': // letaknya diatur carry()
+      f.vx = f.vy = 0;
       break;
     case 'victory':
     case 'defeat':
@@ -241,6 +250,7 @@ function advance(s: MatchState, i: number, ev: SimEvent[]) {
   }
 
   f.x += f.vx * DT;
+  if (f.status === 'grabbed' || moveOf(f)?.hold) return;
   if (airborne || f.vy !== 0) {
     f.vy -= GRAVITY * DT;
     f.y += f.vy * DT;
@@ -249,13 +259,46 @@ function advance(s: MatchState, i: number, ev: SimEvent[]) {
       if (f.status === 'launched') {
         setStatus(f, 'knockdown');
         ev.push({ type: 'down', by: i });
-      } else if (f.status === 'jump' || f.move === 'air') {
+      } else if (f.status === 'jump' || (moveOf(f)?.aerial && f.t >= (moveOf(f)!.hop?.[0][0] ?? 0))) {
         setStatus(f, 'idle');
         f.vx = 0;
         ev.push({ type: 'land', by: i });
       }
     }
   }
+}
+
+/** Selama masih dalam jangkauan lengan, dinding menahan keduanya; sesudah lepas hanya yang dilempar. */
+const ARM = 1.35;
+/** Lawan yang dicengkeram mengikuti jalur bantingan pelemparnya sampai jatuh. */
+function carry(s: MatchState, live: boolean, ev: SimEvent[]) {
+  s.f.forEach((o, k) => {
+    if (o.status !== 'grabbed') return;
+    const i = 1 - k, f = s.f[i], m = moveOf(f), h = m?.hold;
+    if (f.status !== 'attack' || !m || !h) { setStatus(o, 'launched'); o.vy = 3; o.vx = -o.facing * 2; return; }
+    const p = holdAt(h, f.t);
+    if (f.t === h.swap) { f.facing = -f.facing as 1 | -1; f.x = o.x - f.facing * p.x; }
+    // Beberapa tick pertama lawan ditarik mendekat, bukan melompat ke tempatnya.
+    const want = f.x + f.facing * p.x;
+    o.x += (want - o.x) * (f.t < 6 ? 0.35 : 1);
+    o.y = Math.max(0, p.y);
+    const over = Math.abs(o.x) - ARENA_HALF, side = Math.sign(o.x);
+    if (over > 0) { o.x = side * ARENA_HALF; if (Math.abs(p.x) < ARM) f.x -= side * over; }
+
+    m.hits.forEach((hit, n) => {
+      if (f.t !== hit.from || !live) return;
+      const applied = Math.min(n === m.hits.length - 1 ? o.hp : o.hp - 1, hit.damage);
+      o.hp -= applied; o.comboDmg += applied; f.dealt += applied;
+      f.meter = Math.min(MAX_METER, f.meter + Math.round(hit.damage * 0.14));
+      o.meter = Math.min(MAX_METER, o.meter + Math.round(hit.damage * 0.08));
+      s.hitstop = Math.max(s.hitstop, hit.hitstop);
+      ev.push({ type: 'hit', by: i, move: m.id, strong: !!hit.strong, x: o.x - f.facing * 0.12, y: Math.max(0.3, p.y + 1), damage: applied, combo: o.combo });
+    });
+    if (f.t < h.land) return;
+    setStatus(o, 'knockdown');
+    o.y = 0; o.vx = f.facing * h.slide;
+    ev.push({ type: 'down', by: k });
+  });
 }
 
 function separate(s: MatchState) {
@@ -288,6 +331,8 @@ function separate(s: MatchState) {
   }
 }
 
+/** Tinggi badan saat jongkok: pukulan lurus setinggi kepala lewat di atasnya. */
+export const CROUCH_TOP = 1.16;
 /** Hurtbox 3D sederhana; terpisah dari mesh visual. */
 export function hurtboxes(f: Fighter): Box[] {
   if (f.invuln > 0 || f.status === 'knockdown' || f.status === 'getup' || f.status === 'grabbed') return [];
@@ -295,15 +340,15 @@ export function hurtboxes(f: Fighter): Box[] {
   if (m?.invuln && f.t >= m.invuln[0] && f.t <= m.invuln[1]) return [];
   if (f.status === 'launched') return [{ x: 0, y: 0.7, z: 0, hx: 0.5, hy: 0.45, hz: 0.3 }];
   if (f.y > 0) return [{ x: 0, y: 1.1, z: 0, hx: 0.3, hy: 0.7, hz: 0.28 }];
-  const out: Box[] = [{ x: 0, y: 0.9, z: 0, hx: 0.3, hy: 0.9, hz: 0.28 }];
+  const out: Box[] = [f.low || m?.low ? { x: 0, y: CROUCH_TOP / 2, z: 0, hx: 0.32, hy: CROUCH_TOP / 2, hz: 0.28 } : { x: 0, y: 0.9, z: 0, hx: 0.3, hy: 0.9, hz: 0.28 }];
   // Anggota badan yang terulur bisa dihukum.
-  if (m && f.t >= m.startup && f.t < m.total - 6) out.push({ x: 0.45, y: 1.25, z: 0, hx: 0.22, hy: 0.2, hz: 0.25 });
+  if (m && f.t >= m.startup && f.t < m.total - 6) out.push({ x: 0.45, y: m.low ? 0.55 : 1.25, z: 0, hx: 0.22, hy: 0.2, hz: 0.25 });
   return out;
 }
 
 export function activeHit(f: Fighter): { hit: HitWindow; index: number } | null {
   const m = moveOf(f);
-  if (!m) return null;
+  if (!m || m.hold) return null;
   const index = m.hits.findIndex((h, k) => f.t >= h.from && f.t <= h.to && !(f.hitMask & (1 << k)));
   return index < 0 ? null : { hit: m.hits[index], index };
 }
@@ -346,6 +391,17 @@ function resolveHits(s: MatchState, ev: SimEvent[]) {
     const { hit, move } = h;
     f.hitMask |= 1 << h.index;
     if (f.move === move.id) f.contact = true;
+    if (move.id === 'grab') {
+      setStatus(o, 'grabbed');
+      o.stun = defOf(f).moves.throw.hold!.land;
+      o.vx = o.vy = f.vx = 0;
+      o.combo++;
+      f.bestCombo = Math.max(f.bestCombo, o.combo);
+      f.move = 'throw'; f.t = 0; f.hitMask = 0;
+      s.hitstop = Math.max(s.hitstop, hit.hitstop);
+      ev.push({ type: 'seize', by: i });
+      return;
+    }
     const px = f.x + f.facing * Math.min(hit.box.x + hit.box.hx * 0.4, Math.abs(o.x - f.x));
     const py = f.y + hit.box.y;
     s.hitstop = Math.max(s.hitstop, hit.hitstop);
@@ -374,12 +430,7 @@ function resolveHits(s: MatchState, ev: SimEvent[]) {
     o.meter = Math.min(MAX_METER, o.meter + Math.round(damage * 0.08));
 
     const w = defOf(o).weight;
-    if (move.id === 'grab') {
-      setStatus(o, 'grabbed');
-      o.stun = 16;
-      o.x = f.x + f.facing * 0.62;
-      o.vx = 0;
-    } else if (hit.launch || o.y > 0 || o.hp <= 0 || o.combo >= COMBO_LIMIT) {
+    if (hit.launch || o.y > 0 || o.hp <= 0 || o.combo >= COMBO_LIMIT) {
       setStatus(o, 'launched');
       o.vy = (hit.launch ?? 4.2) / w;
       o.vx = (f.facing * hit.push) / w;
@@ -457,7 +508,9 @@ export function step(s: MatchState, inputs: readonly [number, number]): SimEvent
     ev.push({ type: 'fight' });
   }
   if (s.phase === 'roundEnd') {
-    if (s.phaseT === 50) {
+    // Bantingan dan jatuhnya diselesaikan dulu sebelum gaya menang atau kalah.
+    if (s.phaseT === 50 && s.f.some((f) => f.hp > 0 && ['grabbed', 'launched', 'knockdown', 'getup'].includes(f.status))) s.phaseT--;
+    else if (s.phaseT === 50) {
       s.f.forEach((f, i) => {
         if (f.hp > 0 && f.y === 0 && s.roundWinner === i) setStatus(f, 'victory');
         else if (f.hp > 0 && f.y === 0 && s.roundWinner >= 0) setStatus(f, 'defeat');
@@ -474,6 +527,7 @@ export function step(s: MatchState, inputs: readonly [number, number]): SimEvent
   for (const f of s.f) if (f.bufT > 0 && --f.bufT === 0) f.buf = null;
   advance(s, 0, ev);
   advance(s, 1, ev);
+  carry(s, live, ev);
   separate(s);
   if (live) {
     resolveHits(s, ev);

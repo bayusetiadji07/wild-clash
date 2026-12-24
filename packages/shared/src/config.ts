@@ -26,5 +26,7 @@ export const DOUBLE_TAP = 14;
 export const IN = {
   LEFT: 1, RIGHT: 2, JUMP: 4, BLOCK: 8,
   LIGHT: 16, HEAVY: 32, SPECIAL: 64, ULT: 128, GRAB: 256,
+  /** Arah bawah: jongkok. Bersama Light atau Heavy menjadi serangan bawah. */
+  DOWN: 512,
 } as const;
-export const INPUT_MASK = 511;
+export const INPUT_MASK = 1023;

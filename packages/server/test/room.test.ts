@@ -1,6 +1,6 @@
 /** Integrasi: server sungguhan di port acak, dua SDK client lewat WebSocket. */
 import { Client, type Room } from '@colyseus/sdk';
-import { IN, isArena, unpackMatch, type LobbyState, type MatchResult, type MatchState, type Profile, type Snapshot } from '@wild-clash/shared';
+import { IN, isArena, unpackMatch, type LanInfo, type LobbyState, type MatchResult, type MatchState, type Profile, type Snapshot } from '@wild-clash/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 process.env.LOG = 'off';
 const { createApp } = await import('../src/app.ts');
@@ -13,7 +13,7 @@ const recorded: Record[] = [];
 let app: ReturnType<typeof createApp>, base = '';
 beforeAll(async () => {
   const port = 21000 + (process.pid % 20000);
-  app = createApp(await Store.open(await embedded()), { guest: 500, rename: 500, join: 500, profile: 500 });
+  app = createApp(await Store.open(await embedded()), { guest: 500, rename: 500, join: 500, profile: 500, lan: 5000 });
   const keep = FightRoom.record;
   FightRoom.record = (m) => { recorded.push(m); keep(m); };
   await app.listen(port);
@@ -79,6 +79,43 @@ describe.concurrent('room', () => {
     await wait(() => a.result && b.result);
     expect(a.result).toEqual(b.result);
     expect(a.result).toMatchObject({ winner: 1, reason: 'surrender' });
+  });
+
+  it('VS Lokal: room terbuka muncul di daftar, hilang saat penuh, dan muncul lagi saat lawannya keluar', async () => {
+    const list = async (code: string) => ((await (await fetch(base + '/api/lan')).json()) as LanInfo).rooms.find((r) => r.code === code);
+    const until = async (code: string, f: (r: LanInfo['rooms'][number] | undefined) => boolean) => { for (let i = 0; i < 200; i++) { const r = await list(code); if (f(r)) return r; await new Promise((ok) => setTimeout(ok, 15)); } throw new Error('Batas waktu: daftar room'); };
+    const a = await new P().guest(), b = await new P().guest(), c = await new P().guest();
+    a.bind(await a.client.create('lan', {}));
+    const code = a.room.roomId;
+    a.room.send('select', 'krok'); a.room.send('arena', 'neon-city');
+    expect(await until(code, (r) => r?.char === 'krok' && r.arena === 'neon-city')).toEqual({ code, host: a.name, char: 'krok', arena: 'neon-city' });
+    b.bind(await b.client.joinById(code, {}));
+    await until(code, (r) => !r);
+    await expect(c.client.joinById(code, {})).rejects.toThrow();
+    expect(a.lobby).toMatchObject({ mode: 'lan', code });
+    await begin(a, b);
+    expect(a.starts[0].arena).toBe('neon-city');
+    expect(await list(code)).toBeUndefined();
+    b.room.leave();
+    await wait(() => a.result);
+    expect(await until(code, (r) => !!r)).toMatchObject({ host: a.name }); // host masih di layar hasil
+    c.bind(await c.client.joinById(code, {}));
+    await wait(() => a.lobby!.phase === 'lobby' && a.lobby!.players.length === 2 && c.lobby?.players.length === 2);
+    await wait(() => recorded.some((r) => r.id === a.starts[0].matchId));
+    expect(recorded.find((r) => r.id === a.starts[0].matchId)!.mode).toBe('lan');
+    await a.room.leave(); await c.room.leave();
+    await until(code, (r) => !r);
+  });
+
+  it('Private Room tidak pernah muncul di daftar VS Lokal', async () => {
+    const a = await new P().guest();
+    a.bind(await a.client.create('private', { mode: 'lan' }));
+    await wait(() => a.lobby);
+    expect(a.lobby!.mode).toBe('private');
+    const info = (await (await fetch(base + '/api/lan')).json()) as LanInfo;
+    expect(info.rooms.some((r) => r.code === a.room.roomId)).toBe(false);
+    for (const u of info.urls) expect(u).toBe(`${new URL(u).origin}`);
+    await a.room.leave();
   });
 
   it('arena: hanya host yang memilih, ID asing ditolak, terkunci saat siap, tercatat di riwayat', async () => {

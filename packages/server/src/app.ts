@@ -1,10 +1,12 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { LanInfo } from '@wild-clash/shared';
 import { ServerError, defineRoom, defineServer, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import express, { type Request, type Response } from 'express';
 import { RateLimit, checkName, newGuest, sign, verify } from './guest.ts';
+import { lanDefault, lanUrls } from './lan.ts';
 import { log } from './log.ts';
 import { FightRoom } from './room.ts';
 import type { Store } from './store.ts';
@@ -12,9 +14,20 @@ import type { Store } from './store.ts';
 /** WC_DIST: build lain, dipakai tes browser supaya build yang sedang dimainkan tidak terganggu. */
 const DIST = process.env.WC_DIST ?? join(dirname(fileURLToPath(import.meta.url)), '../../client/dist');
 
-export function createApp(store: Store, limits = { guest: 30, rename: 10, join: 40, profile: 60 }) {
+/** Colyseus mengizinkan semua situs membaca jawabannya, untuk semua alamat. Di sini hanya ALLOWED_ORIGIN; saat mengembangkan game, semuanya. */
+function limitOrigins() {
+  const c = matchMaker.controller;
+  delete (c.DEFAULT_CORS_HEADERS as Record<string, string>)['Access-Control-Allow-Origin'];
+  c.getCorsHeaders = (headers) => {
+    const from = headers.get('origin'), allow = process.env.ALLOWED_ORIGIN ?? (process.env.NODE_ENV === 'production' ? '' : '*');
+    return from && (allow === '*' || allow === from) ? { 'Access-Control-Allow-Origin': from, Vary: 'Origin' } : {} as Record<string, string>;
+  };
+}
+
+export function createApp(store: Store, limits = { guest: 30, rename: 10, join: 40, profile: 60, lan: 90 }, lan = lanDefault()) {
+  limitOrigins();
   FightRoom.record = (m) => void store.record(m);
-  const guestLimit = new RateLimit(limits.guest, 60_000), nameLimit = new RateLimit(limits.rename, 60_000), joinLimit = new RateLimit(limits.join, 60_000), profileLimit = new RateLimit(limits.profile, 60_000);
+  const guestLimit = new RateLimit(limits.guest, 60_000), nameLimit = new RateLimit(limits.rename, 60_000), joinLimit = new RateLimit(limits.join, 60_000), profileLimit = new RateLimit(limits.profile, 60_000), lanLimit = new RateLimit(limits.lan, 60_000);
 
   // Semua create/join/reconnect lewat sini, termasuk tebakan kode yang salah.
   const invoke = matchMaker.controller.invokeMethod.bind(matchMaker.controller);
@@ -30,17 +43,12 @@ export function createApp(store: Store, limits = { guest: 30, rename: 10, join: 
     rooms: {
       private: defineRoom(FightRoom, { mode: 'private' }),
       quick: defineRoom(FightRoom, { mode: 'quick' }),
+      ...(lan && { lan: defineRoom(FightRoom, { mode: 'lan' }) }),
     },
     express: (app) => {
       app.disable('x-powered-by');
       // Hanya percayai X-Forwarded-For bila memang ada proxy di depan.
       app.set('trust proxy', process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) || true : false);
-      app.use('/api', (req, res, next) => {
-        const allow = process.env.ALLOWED_ORIGIN ?? (process.env.NODE_ENV === 'production' ? '' : '*');
-        if (allow) { res.setHeader('Access-Control-Allow-Origin', allow); res.setHeader('Access-Control-Allow-Headers', 'content-type'); }
-        if (req.method === 'OPTIONS') { res.sendStatus(204); return; }
-        next();
-      });
       app.use('/api', express.json({ limit: '2kb' }));
       const reply = (res: Response, c: { id: string; name: string }) => res.json({ id: c.id, name: c.name, token: sign(c) });
       const limited = (l: RateLimit, req: Request, res: Response) => l.allow(req.ip ?? '') ? false : (res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi sebentar.' }), true);
@@ -78,9 +86,16 @@ export function createApp(store: Store, limits = { guest: 30, rename: 10, join: 
         try { await store.rename(c.id, n.name); } catch (e) { dbDown(res, 'rename', e); return; }
         reply(res, { id: c.id, name: n.name });
       });
+      if (lan) app.get('/api/lan', async (req, res) => {
+        if (limited(lanLimit, req, res)) return;
+        const rooms = (await matchMaker.query({ name: 'lan' })).filter((r) => r.metadata?.open && !r.locked);
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ urls: lanUrls(req.socket.localPort ?? 0), rooms: rooms.map(({ metadata: { code, host, char, arena } }) => ({ code, host, char, arena })) } satisfies LanInfo);
+      });
       app.get('/health', (_req, res) => { res.json({ ok: true, uptime: Math.round(process.uptime()) }); });
       if (existsSync(DIST)) {
-        app.use(express.static(DIST, { maxAge: '1h' }));
+        // Nama berkas yang memuat hash aman disimpan selamanya. Sisanya selalu diperiksa ulang, supaya HP tidak menjalankan versi lama.
+        app.use(express.static(DIST, { setHeaders: (res, file) => res.setHeader('Cache-Control', /-[\w-]{8}\.(js|css|woff2?)$/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache') }));
       }
     },
   });

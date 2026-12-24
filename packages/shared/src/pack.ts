@@ -4,24 +4,24 @@ import { MOVE_IDS, PHASES, STATUS, type Fighter, type MatchState } from './sim.t
 
 const NUM = ['x', 'y', 'vx', 'vy', 'facing', 'hp', 'meter', 't', 'hitMask', 'stun', 'combo', 'comboDmg',
   'invuln', 'bufT', 'prev', 'tapDir', 'tapT', 'wins', 'dealt', 'bestCombo'] as const;
-const FSIZE = NUM.length + 6;
+const FSIZE = NUM.length + 7;
 
 const packFighter = (f: Fighter): number[] => [
   ...NUM.map((k) => f[k] as number),
   CHARACTER_IDS.indexOf(f.char), STATUS.indexOf(f.status),
   f.move ? MOVE_IDS.indexOf(f.move) : -1, f.buf ? MOVE_IDS.indexOf(f.buf) : -1,
-  f.contact ? 1 : 0, f.airActed ? 1 : 0,
+  f.contact ? 1 : 0, f.airActed ? 1 : 0, f.low ? 1 : 0,
 ];
 
 function unpackFighter(a: number[]): Fighter {
   const f = {} as Record<string, unknown>;
   NUM.forEach((k, i) => { f[k] = a[i]; });
-  const [char, status, move, buf, contact, air] = a.slice(NUM.length);
+  const [char, status, move, buf, contact, air, low] = a.slice(NUM.length);
   return {
     ...(f as unknown as Fighter),
     char: CHARACTER_IDS[char], status: STATUS[status],
     move: move < 0 ? null : MOVE_IDS[move], buf: buf < 0 ? null : MOVE_IDS[buf],
-    contact: !!contact, airActed: !!air,
+    contact: !!contact, airActed: !!air, low: !!low,
   };
 }
 

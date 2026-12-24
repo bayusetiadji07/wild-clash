@@ -1,7 +1,9 @@
 import { CHARACTERS, IN, MAX_HP, MAX_METER, ROUNDS_TO_WIN, TICK_RATE, type SimEvent } from '@wild-clash/shared';
-import { useEffect, useRef, useState } from 'react';
-import { actions, battleEvents, stage, useApp } from '../app.ts';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { actions, battleEvents, stage, story, useApp } from '../app.ts';
 import { input } from '../game/input.ts';
+import { toward } from '../game/screen.ts';
+import { RULES, STAGES, stagesOf } from '../story/story.ts';
 import { AudioSettings, Btn, ControlList } from './App.tsx';
 
 /** HUD dibaca langsung dari simulasi tiap frame lewat ref, tanpa render ulang React. */
@@ -11,16 +13,17 @@ export function Battle() {
   const [call, setCall] = useState<{ text: string; sub?: string; k: number } | null>(null);
   const online = !!s.lobby;
   const names = stage.session?.names ?? ['', ''];
+  const rules = stage.session?.rules ?? [];
   const chars = stage.session?.state.f.map((f) => f.char) ?? ['ragnar', 'fenrir'];
 
   useEffect(() => {
     const el = root.current!;
     const $ = (q: string) => el.querySelector<HTMLElement>(q)!;
     const bars = [0, 1].map((i) => ({ hp: $(`.p${i} .hp i`), lag: $(`.p${i} .hp u`), meter: $(`.p${i} .meter i`), wrap: $(`.p${i} .meter`), wins: $(`.p${i} .wins`), combo: $(`.combo.c${i}`) }));
-    const clock = $('.clock');
+    const clock = $('.clock'), gale = el.querySelector<HTMLElement>('.gale');
     const lag = [1, 1];
     const comboSeen = [0, 0], comboAt = [0, 0];
-    let raf = 0, lastPhase = '', lastSec = -1;
+    let raf = 0, lastPhase = '', lastSec = -1, blowing = false;
     const loop = () => {
       raf = requestAnimationFrame(loop);
       const ses = stage.session;
@@ -42,6 +45,7 @@ export function Battle() {
         if (f.combo === 0) comboSeen[i] = 0;
         c.style.opacity = performance.now() - comboAt[i] < 1300 && comboAt[i] ? '1' : '0';
       });
+      if (gale) { const g = ses.gale ?? 0; if (!!g !== blowing) { blowing = !!g; if (g) actions.sfx('gust'); } gale.style.opacity = String(Math.abs(g)); gale.classList.toggle('left', g < 0); }
       const sec = Math.max(0, Math.ceil(st.clock / TICK_RATE));
       if (sec !== lastSec) { lastSec = sec; clock.textContent = String(sec); clock.classList.toggle('hurry', sec <= 10 || st.sudden); if (sec <= 10 && st.phase === 'fight') actions.sfx('tick'); }
       const ph = `${st.phase}${st.round}`;
@@ -72,13 +76,14 @@ export function Battle() {
             {s.portraits[i] && <img src={s.portraits[i]} alt="" />}
             <div className="col">
               <div className="hp"><u /><i /></div>
-              <div className="line"><b>{names[i]}</b><span>{CHARACTERS[chars[i]].name}</span><div className="wins" aria-label="Ronde dimenangkan">{Array.from({ length: ROUNDS_TO_WIN }, (_, k) => <i key={k} />)}</div></div>
+              <div className="line"><b>{names[i]}</b><span>{s.story.fighting ? CHARACTERS[chars[i]].style : CHARACTERS[chars[i]].name}</span><div className="wins" aria-label="Ronde dimenangkan">{Array.from({ length: ROUNDS_TO_WIN }, (_, k) => <i key={k} />)}</div></div>
               <div className="meter"><i /></div>
             </div>
           </div>
         ))}
         <div className="clock" aria-label="Sisa waktu">99</div>
       </div>
+      {!!rules.length && <ul className="rules">{rules.map((r) => <li key={r}>{RULES[r].name}{r === 'wind' && <i className="gale" aria-hidden="true" />}</li>)}</ul>}
       <div className="combo c0" /><div className="combo c1" />
       {call && !s.result && <div className="call" key={call.k}><b>{call.text}</b>{call.sub && <span>{call.sub}</span>}</div>}
       {online && <div className={`net ${s.ping > 150 ? 'bad' : s.ping > 80 ? 'mid' : ''}`}>{s.ping ? `${s.ping} ms` : 'Mengukur ping'}</div>}
@@ -89,7 +94,7 @@ export function Battle() {
       {s.paused && !s.result && (
         <div className="modal pause" role="dialog" aria-label="Menu pertandingan"><div>
           <h2>{online ? 'Match tetap berjalan' : 'Jeda'}</h2>
-          <ControlList /><AudioSettings />
+          <ControlList /><div className="sound"><AudioSettings /></div>
           <div className="row"><Btn kind="go" onClick={() => actions.pause(false)}>Lanjut</Btn>
             {online ? <Btn back onClick={actions.surrender}>Menyerah</Btn> : <Btn back onClick={actions.exitBattle}>Keluar</Btn>}</div>
         </div></div>
@@ -109,33 +114,42 @@ function Result() {
       <h1>{r.winner < 0 ? 'Seri' : won ? 'Menang' : 'Kalah'}</h1>
       {why && <p>{why}</p>}
       <table><thead><tr><th scope="col">{r.names[0]}</th><td /><th scope="col">{r.names[1]}</th></tr></thead><tbody>
-        <tr><td>{CHARACTERS[r.chars[0]].name}</td><th scope="row">Petarung</th><td>{CHARACTERS[r.chars[1]].name}</td></tr>
+        {!r.story && <tr><td>{CHARACTERS[r.chars[0]].name}</td><th scope="row">Petarung</th><td>{CHARACTERS[r.chars[1]].name}</td></tr>}
         <tr><td>{r.rounds.filter((w) => w === 0).length}</td><th scope="row">Ronde</th><td>{r.rounds.filter((w) => w === 1).length}</td></tr>
         <tr><td>{r.stats[0].dealt}</td><th scope="row">Damage</th><td>{r.stats[1].dealt}</td></tr>
         <tr><td>{r.stats[0].bestCombo}</td><th scope="row">Combo terbaik</th><td>{r.stats[1].bestCombo}</td></tr>
       </tbody></table>
       {r.online ? <>
         <p aria-live="polite">{!foe ? 'Lawan sudah keluar.' : me?.rematch ? `Menunggu ${foe.name} setuju.` : foe.rematch ? `${foe.name} mengajak rematch.` : ''}</p>
-        <div className="row"><Btn kind="go" disabled={!foe || me?.rematch} onClick={actions.rematch}>Rematch</Btn>{s.lobby?.mode === 'private' && <Btn onClick={actions.toLobby}>Ke lobby</Btn>}<Btn back onClick={actions.leaveRoom}>Menu utama</Btn></div>
-      </> : <div className="row"><Btn kind="go" onClick={actions.startTraining}>Ulangi</Btn><Btn onClick={actions.changeFighter}>Ganti petarung</Btn><Btn back onClick={actions.exitBattle}>Menu utama</Btn></div>}
+        <div className="row"><Btn kind="go" disabled={!foe || me?.rematch} onClick={actions.rematch}>Rematch</Btn>{s.lobby?.mode !== 'quick' && <Btn onClick={actions.toLobby}>Ke lobby</Btn>}<Btn back onClick={() => actions.leaveRoom()}>Menu utama</Btn></div>
+      </> : r.story ? <StoryNext won={won} /> : <div className="row"><Btn kind="go" onClick={actions.startTraining}>Ulangi</Btn><Btn onClick={actions.changeFighter}>Ganti petarung</Btn><Btn back onClick={actions.exitBattle}>Menu utama</Btn></div>}
     </div></div>
   );
 }
 
-const TOUCH: [number, string, string][] = [[IN.LIGHT, 'Light', 'l'], [IN.HEAVY, 'Heavy', 'h'], [IN.SPECIAL, 'Special', 's'], [IN.ULT, 'Ultimate', 'u'], [IN.GRAB, 'Grab', 'g'], [IN.JUMP, 'Jump', 'j'], [IN.BLOCK, 'Block', 'b']];
-function Touch() {
+function StoryNext({ won }: { won: boolean }) {
+  const { story: { save, at } } = useApp();
+  return <>
+    <p className="hint">{won ? `Duel ${at + 1} dari ${STAGES} selesai.` : `Petunjuk: ${stagesOf(save.last)[at].hint}`}</p>
+    {!won && save.level !== 'santai' && <p className="hint">Tingkat kesulitan bisa diturunkan di peta.</p>}
+    <div className="row"><Btn kind="go" onClick={won ? story.proceed : story.retry}>{won ? 'Lanjut cerita' : 'Coba lagi'}</Btn>{!won && <Btn back onClick={story.back}>Kembali menjelajah</Btn>}</div>
+  </>;
+}
+
+/** Bit, huruf di tombol, nama aksi untuk pembaca layar, kelas. Hurufnya dijelaskan di ControlList. */
+const TOUCH: [number, string, string, string][] = [[IN.HEAVY, 'Y', 'Heavy', 'h'], [IN.LIGHT, 'X', 'Light', 'l'], [IN.SPECIAL, 'B', 'Special', 's'], [IN.JUMP, 'A', 'Lompat', 'j'], [IN.ULT, 'Z', 'Ultimate', 'u'], [IN.GRAB, 'R', 'Grab', 'g'], [IN.BLOCK, 'L', 'Block', 'b']];
+export function Touch() {
   const knob = useRef<HTMLElement>(null);
-  const drag = (x: number, el: HTMLElement) => {
-    const r = el.getBoundingClientRect(), d = Math.max(-1, Math.min(1, (x - r.left - r.width / 2) / (r.width / 2)));
-    knob.current!.style.transform = `translateX(${d * 34}px)`;
-    const want = d > 0.3 ? IN.RIGHT : d < -0.3 ? IN.LEFT : 0;
-    for (const b of [IN.LEFT, IN.RIGHT]) if (b === want) { if (!(input.touch & b)) input.press(b); } else input.release(b);
+  const drag = (e: PointerEvent<HTMLElement>) => {
+    const [x, y] = toward(e, e.currentTarget), r = Math.max(1, Math.hypot(x, y));
+    knob.current!.style.transform = `translate(${(x / r) * 40}px, ${(-y / r) * 40}px)`;
+    input.stick(x, y);
   };
-  const end = () => { knob.current!.style.transform = ''; input.release(IN.LEFT | IN.RIGHT); };
+  const end = () => { knob.current!.style.transform = ''; input.stick(0, 0); };
   return (
     <div className="touch">
-      <div className="stick" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drag(e.clientX, e.currentTarget); }} onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && drag(e.clientX, e.currentTarget)} onPointerUp={end} onPointerCancel={end}><i ref={knob} /></div>
-      <div className="pads">{TOUCH.map(([bit, label, k]) => <button key={k} type="button" className={`pad ${k}`} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); input.press(bit); }} onPointerUp={() => input.release(bit)} onPointerCancel={() => input.release(bit)} onContextMenu={(e) => e.preventDefault()}>{label}</button>)}</div>
+      <div className="stick" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drag(e); }} onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && drag(e)} onPointerUp={end} onPointerCancel={end}><i ref={knob} /></div>
+      <div className="pads">{TOUCH.map(([bit, letter, label, k]) => <button key={k} type="button" aria-label={label} className={`pad ${k}`} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); input.press(bit); }} onPointerUp={() => input.release(bit)} onPointerCancel={() => input.release(bit)} onContextMenu={(e) => e.preventDefault()}>{letter}</button>)}</div>
     </div>
   );
 }

@@ -30,24 +30,24 @@ function material(doc: Document, name: string, rough: number, metal = 0, emissiv
   return m;
 }
 
-async function fighter(id: string, low: boolean) {
+async function fighter(id: string, size: number) {
   const F = await import('./fighters.ts');
   const { CLIPS, bake } = await import('./poses.ts');
-  const parts = F.FIGHTERS[id](low ? 0.6 : 1), REST = F.restOf(id);
+  const parts = F.FIGHTERS[id](size), REST = F.restOf(id), bones = Object.keys(REST);
   const doc = new Document();
   const buf = doc.createBuffer();
   doc.getRoot().getAsset().copyright = SOURCE;
   const scene = doc.createScene(id);
   const nodes: Record<string, Node> = {};
-  for (const b of F.BONES) {
+  for (const b of bones) {
     const p = F.PARENT[b], r = REST[b], q = p ? REST[p] : [0, 0, 0];
     nodes[b] = doc.createNode(b).setTranslation([r[0] - q[0], r[1] - q[1], r[2] - q[2]]);
     if (p) nodes[p].addChild(nodes[b]); else scene.addChild(nodes[b]);
   }
-  const ibm = new Float32Array(F.BONES.length * 16);
-  F.BONES.forEach((b, i) => { const r = REST[b]; ibm.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -r[0], -r[1], -r[2], 1], i * 16); });
+  const ibm = new Float32Array(bones.length * 16);
+  bones.forEach((b, i) => { const r = REST[b]; ibm.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -r[0], -r[1], -r[2], 1], i * 16); });
   const skin = doc.createSkin('rig').setSkeleton(nodes.hips).setInverseBindMatrices(doc.createAccessor().setType('MAT4').setArray(ibm).setBuffer(buf));
-  for (const b of F.BONES) skin.addJoint(nodes[b]);
+  for (const b of bones) skin.addJoint(nodes[b]);
   const rough = { fur: 0.82, cloth: 0.7, leather: 0.45, claw: 0.3, eye: 0.12, metal: 0.35 };
   for (const part of parts) {
     const mesh = doc.createMesh(part.material).addPrimitive(primitive(doc, part.mesh, material(doc, part.material, rough[part.material])));
@@ -60,7 +60,7 @@ async function fighter(id: string, low: boolean) {
       const s = doc.createAnimationSampler().setInput(input).setOutput(doc.createAccessor().setType(path === 'rotation' ? 'VEC4' : 'VEC3').setArray(new Float32Array(v)).setBuffer(buf)).setInterpolation('LINEAR');
       an.addSampler(s).addChannel(doc.createAnimationChannel().setTargetNode(node).setTargetPath(path).setSampler(s));
     };
-    for (const bn of F.BONES) track(nodes[bn], 'rotation', b.rot[bn]);
+    for (const bn of bones) track(nodes[bn], 'rotation', b.rot[bn]);
     track(nodes.hips, 'translation', b.hips);
   }
   return doc;
@@ -69,13 +69,16 @@ async function fighter(id: string, low: boolean) {
 const ARENA_BUILDERS: Record<string, () => Promise<ArenaNode[]>> = {
   'jungle-temple': async () => (await import('./arena.ts')).jungleTemple(),
   'lava-kingdom': async () => (await import('./lava.ts')).lavaKingdom(),
+  'neon-city': async () => (await import('./neon.ts')).neonCity(),
+  'frozen-mountain': async () => (await import('./frost.ts')).frozenMountain(),
+  ...Object.fromEntries(ARENA_IDS.map((id) => [`world-${id}`, async () => (await import('./world.ts')).worldRegion(id)])),
 };
 async function arena(id: string) {
   const doc = new Document();
   doc.createBuffer();
   doc.getRoot().getAsset().copyright = SOURCE;
   const scene = doc.createScene(id);
-  const rough = { stone: 0.92, leaf: 0.7, bark: 0.95, sky: 1, glow: 1, lava: 1, lavafall: 1, collider: 1 };
+  const rough = { stone: 0.92, wet: 0.38, leaf: 0.7, bark: 0.95, sky: 1, glow: 1, lava: 1, lavafall: 1, snow: 0.88, ice: 0.3, collider: 1, terrain: 0.95, foliage: 0.8, water: 0.12 };
   const mats = new Map<string, Material>();
   for (const n of await ARENA_BUILDERS[id]()) {
     if (!mats.has(n.material)) mats.set(n.material, material(doc, n.material, rough[n.material]));
@@ -85,8 +88,8 @@ async function arena(id: string) {
 }
 
 const TARGETS: Record<string, () => Promise<Document>> = {
-  ...Object.fromEntries(CHARACTER_IDS.flatMap((id) => [[id, () => fighter(id, false)], [`${id}.low`, () => fighter(id, true)]])),
-  ...Object.fromEntries(ARENA_IDS.map((id) => [id, () => arena(id)])),
+  ...Object.fromEntries(CHARACTER_IDS.flatMap((id) => [[id, () => fighter(id, 1)], [`${id}.low`, () => fighter(id, 0.6)], [`${id}.mini`, () => fighter(id, 0.4)]])),
+  ...Object.fromEntries(Object.keys(ARENA_BUILDERS).map((id) => [id, () => arena(id)])),
 };
 const only = process.argv[2];
 mkdirSync(OUT, { recursive: true });

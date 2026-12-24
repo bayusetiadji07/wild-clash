@@ -34,6 +34,8 @@ net.createServer({ allowHalfOpen: true }, (c) => {
   c.setNoDelay(); s.setNoDelay(); lag(c, s); lag(s, c);
 }).listen(PORT + 1);
 
+/** Tiap bagian memakai konten yang berbeda: match = isi terbaru, flow = isi sebelumnya. */
+const [ME, FOE, ARENA] = PART === 'match' ? ['Krok', 'Pandu', 'Frozen Mountain'] : ['Brutus', 'Kitsune', 'Lava Kingdom'];
 const errors: string[] = [];
 const open = async (who: string, port: number) => {
   const b = await chromium.launch({ channel: process.env.BROWSER ?? 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
@@ -64,9 +66,9 @@ const seats = async (p: Page) => (await p.locator('.players li').allInnerTexts()
 const names = await Promise.all([a, b].map((p) => p.evaluate(() => (window as any).wc.state.lobby?.players?.map((x: any) => x?.name))));
 ok('Private Room: B masuk dengan kode dari A', !/Kosong/.test(await seats(a) + await seats(b)) && names[0]?.filter(Boolean).length === 2 && JSON.stringify(names[0]) === JSON.stringify(names[1]), `${code}: ${JSON.stringify(names)}`);
 const radio = (p: Page, n: string | RegExp) => p.getByRole('radio', { name: n });
-await radio(a, /^Brutus/).click(); await radio(b, /^Kitsune/).click(); await radio(a, 'Lava Kingdom').click();
-await b.getByText('Arena: Lava Kingdom, dipilih host').waitFor({ timeout: 8000 });
-ok('Host memilih arena; pemain lain melihatnya dan tidak bisa mengubahnya', await radio(b, 'Lava Kingdom').count() === 0);
+await radio(a, new RegExp(`^${ME}`)).click(); await radio(b, new RegExp(`^${FOE}`)).click(); await radio(a, ARENA).click();
+await b.getByText(`Arena: ${ARENA}, dipilih host`).waitFor({ timeout: 8000 });
+ok('Host memilih arena; pemain lain melihatnya dan tidak bisa mengubahnya', await radio(b, ARENA).count() === 0);
 if (PART === 'match') { await b.waitForTimeout(2500); await b.screenshot({ path: `${SHOTS}/lobi-b.png` }); }
 await btn(a, 'Siap').click(); await btn(b, 'Siap').click();
 await btn(a, 'Mulai match').click();
@@ -74,7 +76,7 @@ await Promise.all([a.locator('.battle').waitFor({ timeout: 20000 }), b.locator('
 await a.waitForFunction(() => (window as any).wc.stage.session?.state.phase === 'fight', null, { timeout: 15000 });
 const stageOf = (p: Page) => p.evaluate(() => { const s = (window as any).wc.stage; return `${s.arena.id}: ${s.session.state.f.map((f: any) => f.char).join(' vs ')}`; });
 const [sa, sb] = await Promise.all([stageOf(a), stageOf(b)]);
-ok('Kedua browser masuk match yang sama', sa === sb && sa.startsWith('lava-kingdom') && /brutus/.test(sa) && /kitsune/.test(sa), `${sa}, ${at()}`);
+ok('Kedua browser masuk match yang sama', sa === sb && sa.startsWith(ARENA.toLowerCase().replace(' ', '-')) && [ME, FOE].every((n) => sa.includes(n.toLowerCase())), `${sa}, ${at()}`);
 
 if (PART === 'match') {
 // Rekam state per tick di kedua sisi: HP terkonfirmasi harus cocok.
@@ -91,7 +93,7 @@ for (let i = 0; Date.now() - fightAt < 100000; i++) {
   const s = unpackMatch(d.packed), near = Math.abs(s.f[1].x - s.f[0].x) < 1.05;
   await hold(a, s.f[1].x > s.f[0].x ? 'd' : 'a', !near && s.phase === 'fight');
   if (near) { await hold(a, 'd', false); await hold(a, 'a', false); await a.keyboard.press(['j', 'j', 'k', 'l', 'j', 'k', 'u'][i % 7], { delay: 25 }); }
-  if (i % 9 === 0) await b.keyboard.press('j', { delay: 25 });
+  if (i % 9 === 0) await b.keyboard.press(['j', 'l', 'w'][(i / 9) % 3], { delay: 25 });
   if (i % 5 === 0) { const e = await dbg(b); if (e) { ping.push(e.ping); fps.push(e.fps); pend.push(e.pending); } }
   if (!shot && s.f[1].hp < 700) { shot = true; await Promise.all([a.screenshot({ path: `${SHOTS}/match-a.png` }), b.screenshot({ path: `${SHOTS}/match-b.png` })]); }
 }
@@ -110,7 +112,7 @@ await a.screenshot({ path: `${SHOTS}/result-a.png` });
 const [r1, d1] = [ta.match(/(\d+) Ronde (\d+)/)!, ta.match(/(\d+) Damage (\d+)/)!];
 await btn(a, 'Menu utama').click(); await btn(a, /Profil/).click(); await a.locator('.log li').waitFor();
 const line = (await a.locator('.log li').innerText()).replace(/\s+/g, ' ');
-ok('Riwayat sama dengan tabel hasil', line.startsWith(ra!) && line.includes(`${r1[1]}–${r1[2]}`) && line.replace('.', '').includes(`${d1[1]} damage`) && line.includes('Lava Kingdom') && line.includes('Brutus'), line);
+ok('Riwayat sama dengan tabel hasil', line.startsWith(ra!) && line.includes(`${r1[1]}–${r1[2]}`) && line.replaceAll('.', '').includes(`${d1[1]} damage`) && line.includes(ARENA) && line.includes(ME), line);
 } else {
 await a.keyboard.press('Escape'); await btn(a, 'Menyerah').click();
 await Promise.all([a, b].map((p) => p.locator('.result').waitFor()));

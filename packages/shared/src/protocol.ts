@@ -1,17 +1,19 @@
 /** Kontrak pesan client ↔ server. Client hanya mengirim niat, tidak pernah hasil. */
 export const ROOM_PRIVATE = 'private';
 export const ROOM_QUICK = 'quick';
+/** private: hanya lewat kode. quick: dipasangkan server. lan: terlihat oleh semua perangkat di jaringan yang sama. */
+export type RoomMode = 'private' | 'quick' | 'lan';
 
 export type RoomPhase = 'lobby' | 'match' | 'result';
 export interface LobbyPlayer {
   slot: number; name: string; connected: boolean; char: string; ready: boolean; rematch: boolean; ping: number;
 }
 export interface LobbyState {
-  mode: 'private' | 'quick';
+  mode: RoomMode;
   code: string;
   phase: RoomPhase;
   host: number;
-  /** Private Room: pilihan host. Quick Match: diundi server. */
+  /** Private Room dan VS Lokal: pilihan host. Quick Match: diundi server. */
   arena: string;
   players: LobbyPlayer[];
   /** Detik tersisa: pemilihan karakter (quick) atau batas reconnect. null bila tidak ada. */
@@ -19,6 +21,10 @@ export interface LobbyState {
   paused: boolean;
   notice: string | null;
 }
+/** Room VS Lokal yang masih menunggu lawan. */
+export interface LanRoom { code: string; host: string; char: string; arena: string }
+/** `urls` alamat komputer tuan rumah, yang paling mungkin bisa dibuka lebih dulu. */
+export interface LanInfo { urls: string[]; rooms: LanRoom[] }
 export type EndReason = 'ko' | 'surrender' | 'disconnect';
 export interface MatchResult {
   matchId: string;
@@ -38,7 +44,7 @@ export type Outcome = 'win' | 'loss' | 'draw';
 export interface HistorySide { name: string; char: string; dealt: number; bestCombo: number; rounds: number }
 export interface HistoryItem {
   /** Urutan simpan, dipakai sebagai penanda halaman berikutnya. */
-  seq: number; matchId: string; mode: 'private' | 'quick'; arena: string; reason: EndReason; outcome: Outcome; endedAt: string; seconds: number;
+  seq: number; matchId: string; mode: RoomMode; arena: string; reason: EndReason; outcome: Outcome; endedAt: string; seconds: number;
   me: HistorySide; foe: HistorySide;
 }
 export interface HistoryPage { items: HistoryItem[]; more: boolean }

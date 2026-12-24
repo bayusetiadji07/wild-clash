@@ -2,6 +2,7 @@
 import {
   AiController, DT, TICK_RATE, cloneMatch, createMatch, step, type Difficulty, type MatchState, type SimEvent,
 } from '@wild-clash/shared';
+import { applyRules, galeAt, type Rule } from '../story/story.ts';
 import { input } from './input.ts';
 
 export interface Session {
@@ -13,6 +14,9 @@ export interface Session {
   paused: boolean;
   /** Koreksi visual per petarung (online). */
   offset: [number, number][];
+  /** Aturan khusus Petualangan. Kosong di Training dan online. */
+  rules?: readonly Rule[];
+  gale?: number;
   update(dt: number): SimEvent[];
   dispose(): void;
 }
@@ -28,11 +32,11 @@ export class LocalSession implements Session {
   private acc = 0;
   private ai: AiController;
 
-  constructor(a: string, b: string, name: string, level: Difficulty) {
+  constructor(a: string, b: string, names: [string, string], level: Difficulty | number, readonly rules: readonly Rule[] = []) {
     this.state = createMatch(a, b);
     this.prev = cloneMatch(this.state);
     this.ai = new AiController(1, level);
-    this.names = [name, `AI ${{ dummy: 'Diam', easy: 'Mudah', normal: 'Sedang', hard: 'Sulit' }[level]}`];
+    this.names = names;
   }
   update(dt: number) {
     const ev: SimEvent[] = [];
@@ -41,10 +45,12 @@ export class LocalSession implements Session {
     while (this.acc >= DT) {
       this.acc -= DT;
       this.prev = cloneMatch(this.state);
+      applyRules(this.rules, this.state);
       ev.push(...step(this.state, [input.sample(), this.ai.input(this.state)]));
     }
     this.alpha = this.acc * TICK_RATE;
     return ev;
   }
+  get gale() { return this.rules.includes('wind') ? galeAt(this.state) : 0; }
   dispose() {}
 }

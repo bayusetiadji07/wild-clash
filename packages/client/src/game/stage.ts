@@ -14,18 +14,29 @@ import { CreateScreenshotUsingRenderTargetAsync } from '@babylonjs/core/Misc/scr
 import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline';
 import { Scene } from '@babylonjs/core/scene';
 import { registerBuiltInLoaders } from '@babylonjs/loaders/dynamic';
-import { TICK_RATE, moveOf, type Fighter, type SimEvent } from '@wild-clash/shared';
+import { TICK_RATE, liftAt, moveOf, type Fighter, type MoveId, type SimEvent } from '@wild-clash/shared';
 import { ArenaView, HeatHaze } from './arena.ts';
 import { arenaMood } from './arenaMoods.ts';
-import { audio } from './audio.ts';
+import { audio, type Sfx } from './audio.ts';
 import { FighterView } from './fighterView.ts';
 import { LOOKS } from './looks.ts';
+import { PerfWatch } from './perfWatch.ts';
+import { HEAT_X, inHeat } from '../story/story.ts';
+import { Roam, type Host, type Npc } from '../world/roam.ts';
+import { RegionView } from '../world/regionView.ts';
+import type { WorldSession } from '../world/session.ts';
+import type { WorldEvent } from '../world/sim.ts';
 import type { Session } from './session.ts';
 import { Vfx } from './vfx.ts';
 
 registerBuiltInLoaders();
+/** Bunyi kena per jurus; selain ini memakai light atau heavy menurut kerasnya. */
+const HIT_SOUND: Partial<Record<MoveId, Sfx>> = { rise: 'rise', sweep: 'sweep', airKick: 'heavy' };
+const BIG_SWING: ReadonlySet<MoveId> = new Set<MoveId>(['heavy', 'sweep', 'airKick']);
 export type Quality = 'high' | 'medium' | 'low';
-export type View = 'menu' | 'select' | 'battle';
+export type View = 'menu' | 'select' | 'battle' | 'scene' | 'world';
+/** Adegan dialog: siapa yang sedang bicara (null = narator) dan sikap tiap pemeran. */
+export interface Cast { talk: 0 | 1 | null; duo: boolean; /** Lawan sudah menghilang dari adegan. */ gone: boolean; clips: [string, string] }
 
 export class Stage {
   readonly engine: Engine;
@@ -40,6 +51,10 @@ export class Stage {
   private rim: DirectionalLight;
   private arenas = new Map<string, Promise<ArenaView>>();
   private arena: ArenaView | null = null;
+  private regions = new Map<string, Promise<RegionView>>();
+  private region: RegionView | null = null;
+  /** Dunia jelajah yang sedang ditampilkan. */
+  roam: Roam | null = null;
   private wantedArena = '';
   private haze: HeatHaze | null = null;
   private baseExposure = 1.05;
@@ -47,6 +62,8 @@ export class Stage {
   private ghosts: (FighterView | null)[] = [null, null];
   private castAt = [0, 0];
   private quaked = [false, false];
+  private gusted = [-1, -1];
+  private cued = [-1, -1];
   fighters: (FighterView | null)[] = [null, null];
   private wanted: (string | null)[] = [null, null];
   private camPos = new Vector3(0, 1.7, 7);
@@ -54,11 +71,12 @@ export class Stage {
   private shake = 0;
   private dim = 0;
   private time = 0;
-  private slow: number[] = [];
+  private perf = new PerfWatch();
   view: View = 'menu';
   focus = 0;
   spin = 0;
   showcaseClip = 'idle';
+  private cast: Cast = { talk: null, duo: false, gone: false, clips: ['idle', 'idle'] };
   session: Session | null = null;
   quality: Quality = 'high';
   onEvent: (e: SimEvent) => void = () => {};
@@ -87,7 +105,7 @@ export class Stage {
     this.rim = new DirectionalLight('rim', new Vector3(0.45, -0.35, 1).normalize(), s);
     this.vfx = new Vfx(s);
     s.onBeforeRenderObservable.add(() => this.frame(Math.min(0.1, this.engine.getDeltaTime() / 1000)));
-    addEventListener('resize', () => this.engine.resize());
+    new ResizeObserver(() => this.engine.resize()).observe(canvas); // juga saat HP diputar
   }
 
   /** Memuat bila perlu, lalu menukar arena. Panggilan terakhir yang menang. */
@@ -97,6 +115,7 @@ export class Stage {
     if (!v) { v = ArenaView.load(id, this.scene, onProgress); this.arenas.set(id, v); v.catch(() => this.arenas.delete(id)); }
     const next = await v;
     if (this.wantedArena !== id || this.arena === next) return;
+    this.closeWorld();
     this.arena?.hide();
     this.arena = next;
     next.show({ hemi: this.hemi, key: this.key, rim: this.rim }, this.vfx);
@@ -114,22 +133,74 @@ export class Stage {
   /** Kamera mundur sebentar memperlihatkan seluruh arena di layar pemilihan. */
   peekArena(seconds = 4) { this.peek = this.time + seconds; }
 
-  private container(char: string) {
-    const file = this.quality === 'high' ? char : `${char}.low`;
+  /** Buka wilayah jelajah. Pertarungan, dialog, dan menu menutupnya lagi lewat setArena. */
+  async openWorld(o: { chapter: number; arena: string; session: WorldSession; npcs: Npc[]; onEvent: (e: WorldEvent) => void }, onProgress?: (p: number) => void) {
+    this.wantedArena = '';
+    let v = this.regions.get(o.arena);
+    if (!v) { v = RegionView.load(o.arena, o.chapter, this.scene, onProgress); this.regions.set(o.arena, v); v.catch(() => this.regions.delete(o.arena)); }
+    const region = await v;
+    await this.setFighter(0, o.session.world.hero.char);
+    const host: Host = {
+      scene: this.scene, camera: this.camera, engine: this.engine, vfx: this.vfx, shadows: () => this.shadows, hero: () => this.fighters[0],
+      model: (char, mini) => (mini ? this.load(`${char}.mini`) : this.container(char)),
+      flourish: (f, x, y, dt, foe) => this.flourish(0, f, x, y, dt, foe), shake: (k) => { this.shake = Math.max(this.shake, k); }, dim: (k) => { this.dim = k; },
+      light: (x, y, z) => this.key.position.set(x - 5, y + 10, z + 7),
+    };
+    const roam = new Roam(host, o.session, region, o.npcs, o.onEvent);
+    await roam.load();
+    if (this.wantedArena) { roam.dispose(); return; } // sudah berpindah selagi memuat
+    this.closeWorld();
+    this.arena?.hide(); this.arena = null; this.haze?.dispose(); this.haze = null;
+    this.region = region; this.roam = roam; this.view = 'world';
+    this.fighters[1]?.outer.setEnabled(false);
+    region.show({ hemi: this.hemi, key: this.key, rim: this.rim }, this.vfx, this.quality);
+    this.baseExposure = arenaMood(o.arena).exposure;
+    this.camera.fov = 0.85; this.camera.maxZ = 130;
+    this.key.orthoLeft = -13; this.key.orthoRight = 13; this.key.orthoTop = 10; this.key.orthoBottom = -10;
+    audio.setTheme(o.arena);
+    this.castAll(); this.perf.pause();
+    this.vfx.prepare(0, o.session.world.hero.char);
+    roam.begin();
+    await this.settle();
+  }
+  private closeWorld() {
+    if (!this.roam) return;
+    this.roam.dispose(); this.roam = null;
+    this.region?.hide(); this.region = null;
+    this.camera.fov = 0.62; this.camera.maxZ = 90;
+    this.key.position.set(-5, 10, 7); this.key.orthoLeft = -8.5; this.key.orthoRight = 8.5; this.key.orthoTop = 6; this.key.orthoBottom = -6;
+    for (let k = 0; k < 4; k++) this.vfx.trail(k >> 1, k & 1, null, '', 0);
+    this.vfx.plane(); this.ghosts[0]?.fade(0); this.vfx.vortex(0, 0, 0, 0, 1, 0, false, ''); this.vfx.dragon(0, 0, 0, 1, -1, '');
+    this.fighters.forEach((f, i) => { if (f) { f.outer.position.set(i ? 1.1 : -1.1, 0, 0); f.outer.rotation.y = 0; f.outer.scaling.set(i ? -1 : 1, 1, 1); } });
+    audio.setIntensity(0);
+  }
+  /** Daftarkan semua yang membuat bayangan ke pembuat bayangan yang baru. */
+  private castAll() {
+    const g = this.shadows; if (!g) return;
+    for (const f of this.fighters) f?.meshes.forEach((m) => g.addShadowCaster(m));
+    for (const m of this.arena?.casters ?? []) g.addShadowCaster(m);
+    for (const m of this.roam?.casters ?? []) g.addShadowCaster(m);
+    if (this.quality === 'high') for (const m of this.region?.casters ?? []) g.addShadowCaster(m);
+  }
+
+  private container(char: string) { return this.load(this.quality === 'high' ? char : `${char}.low`); }
+  private load(file: string) {
     let c = this.containers.get(file);
     if (!c) { c = LoadAssetContainerAsync(`/assets/${file}.glb`, this.scene); this.containers.set(file, c); c.catch(() => this.containers.delete(file)); }
     return c;
   }
   preload(chars: string[]) { return Promise.all(chars.map((c) => this.container(c))); }
 
-  async setFighter(slot: 0 | 1, char: string | null, force = false) {
-    if (this.wanted[slot] === char && !force) return;
-    this.wanted[slot] = char;
+  /** @param shadow wujud bayangan dari Petualangan; ditandai `*` di `wanted`. */
+  async setFighter(slot: 0 | 1, char: string | null, force = false, shadow = false) {
+    const key = char && shadow ? `${char}*` : char;
+    if (this.wanted[slot] === key && !force) return;
+    this.wanted[slot] = key;
     const c = char ? await this.container(char) : null;
-    if (this.wanted[slot] !== char) return; // sudah diganti selagi memuat
+    if (this.wanted[slot] !== key) return; // sudah diganti selagi memuat
     const old = this.fighters[slot];
     if (old) { old.meshes.forEach((m) => this.shadows?.removeShadowCaster(m)); old.dispose(); }
-    const v = (this.fighters[slot] = c ? new FighterView(this.scene, c, char!, slot === 1 && this.wanted[0] === char) : null);
+    const v = (this.fighters[slot] = c ? new FighterView(this.scene, c, char!, shadow ? 'shadow' : slot === 1 && this.wanted[0] === char) : null);
     v?.meshes.forEach((m) => this.shadows?.addShadowCaster(m));
     this.ghosts[slot]?.dispose();
     this.ghosts[slot] = c && LOOKS[char!].illusion ? new FighterView(this.scene, c, char!, false, true) : null;
@@ -140,7 +211,7 @@ export class Stage {
   async setQuality(q: Quality) {
     const changed = (q === 'high') !== (this.quality === 'high');
     this.quality = q;
-    this.slow = [];
+    this.perf.reset();
     const dpr = Math.min(devicePixelRatio || 1, q === 'high' ? 1.5 : q === 'medium' ? 1 : 0.75);
     this.engine.setHardwareScalingLevel(1 / dpr);
     this.shadows?.dispose(); this.shadows = null;
@@ -150,8 +221,8 @@ export class Stage {
       g.usePercentageCloserFiltering = true;
       g.filteringQuality = q === 'high' ? ShadowGenerator.QUALITY_HIGH : ShadowGenerator.QUALITY_LOW;
       g.bias = 0.0022; g.normalBias = 0.018; g.darkness = 0;
-      for (const f of this.fighters) f?.meshes.forEach((m) => g.addShadowCaster(m));
-      for (const m of this.arena?.casters ?? []) g.addShadowCaster(m);
+      g.frustumEdgeFalloff = 0.25;
+      this.castAll();
       const p = (this.pipeline = new DefaultRenderingPipeline('post', true, this.scene, [this.camera]));
       p.samples = q === 'high' ? 4 : 1;
       p.fxaaEnabled = q !== 'high';
@@ -161,20 +232,29 @@ export class Stage {
     ip.toneMappingEnabled = true; ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
     ip.contrast = 1.18;
     ip.vignetteEnabled = q !== 'low'; ip.vignetteWeight = 2.2;
-    this.refreshHaze();
-    if (changed) await Promise.all(this.wanted.map((c, i) => c && this.setFighter(i as 0 | 1, c, true)));
+    this.refreshHaze(); this.region?.setQuality(q);
+    if (changed) await Promise.all(this.wanted.map((c, i) => c && this.setFighter(i as 0 | 1, c.replace('*', ''), true, c.endsWith('*'))));
   }
 
   run() { this.engine.runRenderLoop(() => this.scene.render()); }
   get fps() { return this.engine.getFps(); }
+
+  setCast(c: Partial<Cast>) {
+    c.clips?.forEach((k, i) => { if (k !== this.cast.clips[i]) this.fighters[i]?.restartClock(); });
+    this.cast = { ...this.cast, ...c };
+  }
+
+  /** Menunggu shader siap, paling lama beberapa detik, supaya pemeran tidak muncul sepotong-sepotong. */
+  async settle() { this.scene.render(); await Promise.race([this.scene.whenReadyAsync(), new Promise((r) => setTimeout(r, 6000))]); }
 
   startBattle(s: Session) {
     this.session?.dispose();
     this.session = s;
     this.view = 'battle';
     this.shake = 0;
-    this.slow = [];
+    this.perf.pause();
     this.camPos.set(0, 1.5, 9.5);
+    s.state.f.forEach((f, i) => this.vfx.prepare(i, f.char));
     audio.setIntensity(1);
   }
   endBattle(view: View = 'menu') {
@@ -182,7 +262,9 @@ export class Stage {
     this.session = null;
     this.view = view;
     for (let i = 0; i < 4; i++) this.vfx.trail(i >> 1, i & 1, null, '', 0);
-    this.ghosts.forEach((g) => g?.fade(0));
+    this.vfx.heat(HEAT_X, null);
+    if (this.arena) this.arena.gale = 0;
+    this.ghosts.forEach((g, i) => { g?.fade(0); this.vfx.vortex(i, 0, 0, 0, 1, 0, false, ''); this.vfx.dragon(i, 0, 0, 1, -1, ''); });
     this.fighters.forEach((f, i) => { if (f) { f.outer.position.set(i ? 1.1 : -1.1, 0, 0); f.outer.scaling.x = i ? -1 : 1; } });
     audio.setIntensity(0);
   }
@@ -191,9 +273,11 @@ export class Stage {
   async portrait(slot: 0 | 1): Promise<string> {
     const f = this.fighters[slot]!;
     const cam = new FreeCamera('portrait', Vector3.Zero(), this.scene);
-    const h = f.anim.joint('head')!.getAbsolutePosition(), d = f.outer.scaling.x;
-    cam.position.set(h.x + d * 0.62, h.y + 0.12, 0.98);
-    cam.setTarget(new Vector3(h.x + d * 0.03, h.y + 0.1, h.z));
+    const h = f.anim.joint('head')!.getAbsolutePosition(), yaw = this.roam ? f.outer.rotation.y : (f.outer.scaling.x * Math.PI) / 2, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    // Serong dari depan. Di duel kamera selalu di sisi penonton, ke mana pun petarung menghadap.
+    const sx = this.roam ? -fz : 0, sz = this.roam ? fx : 1, z = this.roam ? h.z : 0;
+    cam.position.set(h.x + fx * 0.62 + sx * 0.98, h.y + 0.12, z + fz * 0.62 + sz * 0.98);
+    cam.setTarget(new Vector3(h.x + fx * 0.03, h.y + 0.1, h.z + (this.roam ? fz * 0.03 : 0)));
     cam.fov = 0.5; cam.minZ = 0.05;
     try { return await CreateScreenshotUsingRenderTargetAsync(this.engine, cam, { width: 160, height: 160 }, 'image/png', 4, true); }
     finally { cam.dispose(); }
@@ -202,7 +286,10 @@ export class Stage {
   private frame(dt: number) {
     this.time += dt;
     this.arena?.update(this.time, dt);
-    if (this.session) this.battle(this.session, dt); else this.display(dt);
+    if (this.roam) this.roam.frame(dt, this.time); else if (this.session) this.battle(this.session, dt); else if (this.view === 'scene') this.tableau(dt); else this.display(dt);
+    const dark = this.roam ? this.roam.dark : this.fighters.find((f) => f?.shade && f.outer.isEnabled());
+    this.vfx.shroud(dark ? dark.outer.position : null, dark?.char);
+    if (this.roam) this.jolt();
     this.vfx.update(dt);
     this.dim = Math.max(0, this.dim - dt * 1.6);
     this.scene.imageProcessingConfiguration.exposure = this.baseExposure - Math.min(0.5, this.dim);
@@ -232,22 +319,41 @@ export class Stage {
     else this.aim((wide ? -1.1 : 0.4) + Math.sin(t) * 0.35, 1.15 + Math.cos(t) * 0.08, wide ? 5.4 : 8.4, wide ? -0.75 : 0.4, wide ? 1.2 : 0.7, dt, 2.4);
   }
 
+  /** Dua petarung berhadapan, sedikit menoleh ke kamera; kamera mendekat ke yang bicara. */
+  private tableau(dt: number) {
+    const { talk, duo, gone, clips } = this.cast, wide = this.engine.getAspectRatio(this.camera) > 1.2, drift = Math.sin(this.time * 0.35) * 0.07;
+    this.fighters.forEach((f, i) => {
+      if (!f) return;
+      f.outer.setEnabled(i === 0 || (duo && !gone));
+      f.outer.position.set(duo ? (i ? 0.85 : -0.85) : 0, 0, 0); f.outer.scaling.x = i ? -1 : 1;
+      f.inner.rotation.y = Math.PI / 2 - 0.55;
+      f.showcase(dt, clips[i]);
+    });
+    if (talk === null) { this.aim(drift * 6, 1.75, wide ? 6.6 : 9.5, drift * 2, wide ? 0.95 : 0.4, dt, 1.8); return; }
+    const s = talk ? 1 : -1, x = duo ? s * 0.85 : 0;
+    this.aim(x - s * 0.5 + drift, 1.4, wide ? 3.6 : 4.8, x - s * 0.24, wide ? 0.95 : 0.66, dt, 3.2);
+  }
+
   private aim(x: number, y: number, z: number, tx: number, ty: number, dt: number, k: number) {
     const u = 1 - Math.exp(-dt * k);
     this.camPos.x += (x - this.camPos.x) * u; this.camPos.y += (y - this.camPos.y) * u; this.camPos.z += (z - this.camPos.z) * u;
     this.camAim.x += (tx - this.camAim.x) * u; this.camAim.y += (ty - this.camAim.y) * u;
     this.camera.position.copyFrom(this.camPos);
-    if (this.shake > 0.001) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shake;
-      this.camera.position.y += (Math.random() - 0.5) * this.shake;
-      this.shake *= Math.exp(-dt * 11);
-    }
+    this.jolt(dt);
     this.camera.setTarget(this.camAim);
+  }
+  private jolt(dt = Math.min(0.1, this.engine.getDeltaTime() / 1000)) {
+    if (this.shake <= 0.001) return;
+    this.camera.position.x += (Math.random() - 0.5) * this.shake;
+    this.camera.position.y += (Math.random() - 0.5) * this.shake;
+    this.shake *= Math.exp(-dt * 11);
   }
 
   private battle(s: Session, dt: number) {
     for (const e of s.update(dt)) { this.effects(e, s); this.onEvent(e); }
     const { state, prev } = s, frozen = state.hitstop > 0;
+    if (this.arena) this.arena.gale = s.gale ?? 0;
+    if (s.rules?.includes('heat')) this.vfx.heat(HEAT_X, [-1, 1].map((d) => state.f.some((f, i) => f.x * d > 0 && inHeat(state, i))) as [boolean, boolean], this.time, dt);
     const a = frozen || state.tick - prev.tick !== 1 ? 1 : s.alpha;
     const xs = [0, 0];
     let top = 0;
@@ -255,21 +361,24 @@ export class Stage {
       const v = this.fighters[i], p = prev.f[i];
       const jump = Math.abs(f.x - p.x) > 1.2;
       const x = (jump ? f.x : p.x + (f.x - p.x) * a) + s.offset[i][0], y = Math.max(0, (jump ? f.y : p.y + (f.y - p.y) * a) + s.offset[i][1]);
-      xs[i] = x; top = Math.max(top, y);
+      const rise = f.status === 'attack' ? moveOf(f)?.hold : null;
+      xs[i] = x; top = Math.max(top, y, rise ? Math.max(liftAt(rise, f.t + 9), liftAt(rise, f.t + 18)) : 0); // kamera mendahului petarung yang terbang membawa lawannya
       if (!v) return;
       v.outer.setEnabled(true);
       v.inner.rotation.y = Math.PI / 2;
-      const hurt = frozen && (f.status === 'hitstun' || f.status === 'launched' || f.status === 'blockstun');
-      v.update(f, f.t + (frozen ? 0 : a - 1), x, y, dt, hurt ? Math.sin(state.hitstop * 2.4) * 0.035 : 0);
-      this.flourish(i, f, dt);
+      const hurt = frozen && (f.status === 'hitstun' || f.status === 'launched' || f.status === 'blockstun' || f.status === 'grabbed');
+      const by = state.f[1 - i], hold = f.status === 'grabbed' ? moveOf(by)?.hold : null;
+      v.update(f, f.t + (frozen ? 0 : a - 1), x, y, dt, hurt ? Math.sin(state.hitstop * 2.4) * 0.035 : 0, hold ? { hold, t: by.t + (frozen ? 0 : a - 1) } : null);
+      this.flourish(i, f, x, y, dt);
       const m = moveOf(f), nodes = f.move ? LOOKS[f.char].striker[f.move] : [];
       const energy = f.move === 'special' || f.move === 'ultimate';
       const on = m && f.t >= (energy ? 3 : m.startup - 2) && f.t <= m.hits.at(-1)!.to + 2;
-      for (let k = 0; k < 2; k++) this.vfx.trail(i, k, on && nodes[k] ? v.anim.joint(nodes[k])! : null, f.char, energy ? 420 : f.move === 'heavy' || f.move === 'air' ? 130 : 0);
+      for (let k = 0; k < 2; k++) this.vfx.trail(i, k, on && nodes[k] ? v.anim.joint(nodes[k])! : null, f.char, energy ? 420 : f.move && BIG_SWING.has(f.move) || f.move === 'air' || f.move === 'rise' ? 130 : 0);
     });
     const mid = (xs[0] + xs[1]) / 2, sep = Math.abs(xs[0] - xs[1]);
     const asp = this.engine.getAspectRatio(this.camera);
-    let z = Math.max(4.7, 3.0 + (sep + 1.6) * (1.62 / Math.max(0.6, asp)) * 0.98), y = 1.45 + top * 0.35;
+    let z = Math.max(4.7, 3.0 + (sep + 1.6) * (1.62 / Math.max(0.6, asp)) * 0.98), y = 1.45 + top * 0.45;
+    z += Math.max(0, top - 0.9) * 1.8; // lompatan tinggi: mundur supaya kepala dan lawan di bawah sama-sama terlihat
     if (asp < 1) z = Math.min(z, 13);
     if (state.phase === 'intro') { const u = Math.min(1, state.phaseT / 90); z += (1 - u) * 2.2; y += (1 - u) * 0.8; }
     if (asp > 1 && ((state.phase === 'roundEnd' && state.phaseT > 60) || state.phase === 'matchEnd') && state.roundWinner >= 0) {
@@ -279,24 +388,45 @@ export class Stage {
     }
     const lim = Math.max(0, 7.4 - z * 0.36 * asp);
     const cx = Math.max(-lim, Math.min(lim, mid));
-    this.aim(cx, y, z, cx, 1.02 + top * 0.35, dt, 9);
+    this.aim(cx, y, z, cx, 1.02 + top * 0.55, dt, 9);
   }
 
   /** Efek khas petarung yang mengikuti tick jurus, bukan pukulan yang mengenai. */
-  private flourish(i: number, f: Fighter, dt: number) {
+  private flourish(i: number, f: Fighter, x: number, y: number, dt: number, foeX = this.session?.state.f[1 - i].x ?? x + f.facing * 1.4) {
     const look = LOOKS[f.char], at = f.move && look.quake?.[f.move], g = this.ghosts[i];
     if (at && f.t >= at && !this.quaked[i]) {
       this.quaked[i] = true;
       const big = f.move === 'ultimate';
       this.vfx.quake(f.x + f.facing * 0.85, f.char, big); audio.play('quake'); this.shake = Math.max(this.shake, big ? 0.34 : 0.2);
     } else if (!at || f.t < at - 10) this.quaked[i] = false; // jeda: koreksi jaringan beberapa tick tidak memicu ulang
+    const gusts = f.move && look.gust?.[f.move];
+    if (!gusts || f.t < this.gusted[i] - 10) this.gusted[i] = -1;
+    if (gusts) for (const [t, way] of gusts) if (f.t >= t && this.gusted[i] < t) {
+      this.gusted[i] = t; this.vfx.gust(x + f.facing * 0.75, y + (way === 'maju' ? 0.95 : 0.35), f.facing, way === 'bawah', f.char); audio.play('gust');
+    }
+    const cues = f.move && look.cue?.[f.move];
+    if (!cues || f.t < this.cued[i] - 10) this.cued[i] = -1;
+    if (cues) for (const [t, id] of cues) if (f.t >= t && this.cued[i] < t) { this.cued[i] = t; audio.play(id); }
+    const w = f.move && look.vortex?.[f.move];
+    this.vfx.vortex(i, w ? Math.max(0, Math.min(1, (f.t - w[0]) / 4, (w[1] - f.t) / 4)) : 0, x, y, f.facing, f.t * 0.5, w?.[2] === 'rebah', f.char);
+    this.vfx.dragon(i, x, y, f.facing, look.dragon && f.move === look.dragon ? f.t : -1, f.char);
     if (!g) return;
-    if (f.move !== 'special' && f.move !== 'ultimate') { g.fade(0); return; }
+    if (!f.move || (f.move !== 'special' && f.move !== 'ultimate' && !look.vanish?.[f.move])) { g.fade(0); return; }
     if (f.t <= 2) this.castAt[i] = f.x;
-    const o = this.session!.state.f[1 - i], ult = f.move === 'ultimate', end = moveOf(f)!.total;
+    if (look.illusion === 'shade') {
+      const gone = look.vanish?.[f.move]?.some(([a, b]) => f.t >= a && f.t <= b) ?? false;
+      this.fighters[i]!.outer.setEnabled(!gone); // hanya siluet energi yang tersisa, jadi lawan tetap bisa membaca arahnya
+      const from = look.vanish![f.move]![0][0];
+      if (gone) g.update(f, f.t, x, y, dt, 0); else g.update({ ...f, status: 'block', move: null }, f.t, this.castAt[i], 0, dt, 0);
+      this.vfx.place(g.outer);
+      g.fade(gone ? 0.5 : f.t > from ? Math.max(0, 0.3 - (f.t - from) / 60) : 0);
+      return;
+    }
+    const ult = f.move === 'ultimate', end = moveOf(f)!.total;
     // Special: bayangan tertinggal di tempat awal. Ultimate: bayangan menyerang dari sisi seberang lawan.
     const alpha = ult ? Math.min(1, Math.max(0, (f.t - 14) / 8), Math.max(0, (end - f.t) / 20)) * 0.5 : Math.max(0, 1 - f.t / 26) * 0.6;
-    g.update(ult ? { ...f, facing: -f.facing as 1 | -1 } : { ...f, status: 'block', move: null }, f.t, ult ? o.x + f.facing * Math.max(0.7, Math.abs(o.x - f.x)) : this.castAt[i], 0, dt, 0);
+    g.update(ult ? { ...f, facing: -f.facing as 1 | -1 } : { ...f, status: 'block', move: null }, f.t, ult ? foeX + f.facing * Math.max(0.7, Math.abs(foeX - f.x)) : this.castAt[i], 0, dt, 0);
+    this.vfx.place(g.outer);
     g.fade(alpha);
   }
 
@@ -308,21 +438,22 @@ export class Stage {
         this.vfx.impact(e.x, e.y, S.f[e.by].facing, e.strong, char);
         this.fighters[1 - e.by]?.hit(e.strong);
         this.shake = Math.max(this.shake, e.strong ? 0.17 : 0.05);
-        audio.play(e.strong ? 'heavy' : 'light');
+        audio.play(HIT_SOUND[e.move] ?? (e.strong ? 'heavy' : 'light'));
         if (e.strong) this.vfx.puff(S.f[1 - e.by].x, 14);
         break;
       }
       case 'block': this.vfx.block(e.x, e.y); audio.play('block'); this.shake = Math.max(this.shake, 0.03); break;
       case 'swing': {
         const f = S.f[e.by];
-        if (e.move === 'special') { audio.play('special', LOOKS[f.char].voice); this.vfx.charge(f.x, 1.2, f.char); }
-        else if (e.move === 'ultimate') { audio.play('ultimate', LOOKS[f.char].voice); this.vfx.charge(f.x, 1.3, f.char); this.dim = 1.0; }
-        else audio.play('swing');
+        if (e.move === 'special') { audio.play('special', LOOKS[f.char].voice, f.char); this.vfx.charge(f.x, 1.2, f.char); }
+        else if (e.move === 'ultimate') { audio.play('ultimate', LOOKS[f.char].voice, f.char); this.vfx.charge(f.x, 1.3, f.char); this.dim = 1.0; }
+        else audio.play(BIG_SWING.has(e.move) ? 'swingBig' : 'swing');
         break;
       }
       case 'jump': this.vfx.puff(S.f[e.by].x, 8); break;
+      case 'seize': audio.play('grab'); this.fighters[1 - e.by]?.hit(false); this.shake = Math.max(this.shake, 0.04); break;
       case 'land': this.vfx.puff(S.f[e.by].x, 10); audio.play('land'); break;
-      case 'down': this.vfx.puff(S.f[e.by].x, 26); audio.play('land'); this.shake = Math.max(this.shake, 0.1); break;
+      case 'down': this.vfx.puff(S.f[e.by].x, 26); audio.play('down'); this.shake = Math.max(this.shake, 0.1); break;
       case 'clash': this.vfx.block(e.x, 1.4); audio.play('block'); break;
       case 'ko': audio.play('ko'); this.shake = 0.3; break;
       case 'fight': audio.play('fight'); break;
@@ -331,14 +462,9 @@ export class Stage {
     }
   }
 
-  /** Turunkan kualitas bila rata-rata 3 detik di bawah target. */
   private watchPerformance(dt: number) {
-    if (!this.autoQuality || !this.session || document.hidden) return;
-    this.slow.push(dt);
-    if (this.slow.length < 180) return;
-    const fps = this.slow.length / this.slow.reduce((a, b) => a + b, 0);
-    this.slow = [];
-    if (fps < 45 && this.quality !== 'low') { const q = this.quality === 'high' ? 'medium' : 'low'; void this.setQuality(q); this.onAutoQuality(q); }
+    if (!this.autoQuality || !(this.session || this.roam) || document.hidden || !this.perf.frame(dt) || this.quality === 'low') return;
+    const q = this.quality === 'high' ? 'medium' : 'low'; void this.setQuality(q); this.onAutoQuality(q);
   }
   get tickRate() { return TICK_RATE; }
 }

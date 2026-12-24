@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { Room, ServerError, matchMaker, type AuthContext, type Client } from '@colyseus/core';
 import {
-  ARENA_IDS, CHARACTER_IDS, SNAPSHOT_EVERY, TICK_RATE, isArena, isCharacter, type EndReason, type LobbyState, type MatchResult, type RoomPhase,
+  ARENA_IDS, CHARACTER_IDS, SNAPSHOT_EVERY, TICK_RATE, isArena, isCharacter, type EndReason, type LanRoom, type LobbyState, type MatchResult, type RoomMode, type RoomPhase,
 } from '@wild-clash/shared';
 import { verify, type GuestClaims } from './guest.ts';
 import { log } from './log.ts';
@@ -14,14 +14,14 @@ const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // tanpa I, L, O, 0, 1
 /** Detik. Dapat diubah oleh tes. */
 export const TIMES = { reconnect: 20, lobbyReconnect: 15, pick: 40, load: 25, idle: 600 };
 
-/** Satu siklus hidup untuk Private Room dan Quick Match: lobby → match → result → (rematch | lobby). */
-export class FightRoom extends Room {
+/** Satu siklus hidup untuk Private Room, VS Lokal, dan Quick Match: lobby → match → result → (rematch | lobby). */
+export class FightRoom extends Room<{ metadata: LanRoom & { open: boolean } }> {
   /** Diisi createApp. */
   static record: (m: MatchRecord) => void = () => {};
   maxClients = 2;
   maxMessagesPerSecond = 240;
   patchRate = null;
-  private mode: 'private' | 'quick' = 'private';
+  private mode: RoomMode = 'private';
   private phase: RoomPhase = 'lobby';
   private players: Player[] = [];
   private host = 0;
@@ -40,18 +40,18 @@ export class FightRoom extends Room {
   private lastSent = '';
   private timers: NodeJS.Timeout[] = [];
 
-  async onCreate(options: { mode?: 'private' | 'quick' }) {
-    this.mode = options.mode === 'quick' ? 'quick' : 'private';
-    if (this.mode === 'private') {
+  async onCreate(options: { mode?: RoomMode }) {
+    this.mode = options.mode ?? 'private';
+    if (this.hosted) {
       for (let i = 0; i < 8; i++) {
         const code = Array.from({ length: 5 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
         if ((await matchMaker.query({ roomId: code })).length === 0) { this.roomId = code; break; }
       }
-      await this.setPrivate(true);
+      if (this.mode === 'private') await this.setPrivate(true);
     }
     this.onMessage('hello', (c) => this.sendLobby(c));
     this.onMessage('select', (c, char: unknown) => { const p = this.of(c); if (this.phase === 'lobby' && p && !p.ready && isCharacter(char)) { p.char = char; this.changed(); } });
-    this.onMessage('arena', (c, id: unknown) => { const p = this.of(c); if (this.phase === 'lobby' && this.mode === 'private' && p?.slot === this.host && !p.ready && isArena(id)) { this.arena = id; this.changed(); } });
+    this.onMessage('arena', (c, id: unknown) => { const p = this.of(c); if (this.phase === 'lobby' && this.hosted && p?.slot === this.host && !p.ready && isArena(id)) { this.arena = id; this.changed(); } });
     this.onMessage('ready', (c, v: unknown) => {
       const p = this.of(c);
       if (this.phase !== 'lobby' || !p || typeof v !== 'boolean') return;
@@ -59,7 +59,7 @@ export class FightRoom extends Room {
       this.changed();
       if (this.mode === 'quick' && this.bothReady()) this.begin();
     });
-    this.onMessage('start', (c) => { const p = this.of(c); if (this.phase === 'lobby' && this.mode === 'private' && p?.slot === this.host && this.bothReady()) this.begin(); });
+    this.onMessage('start', (c) => { const p = this.of(c); if (this.phase === 'lobby' && this.hosted && p?.slot === this.host && this.bothReady()) this.begin(); });
     this.onMessage('loaded', (c) => { const p = this.of(c); if (p) p.loaded = true; });
     this.onMessage('i', (c, m: unknown) => { const p = this.of(c); if (p && this.running && !this.finished) this.runner!.push(p.slot, m); });
     this.onMessage('p', (c, m: unknown) => {
@@ -75,7 +75,7 @@ export class FightRoom extends Room {
       this.changed();
       if (this.players.length === 2 && this.players.every((q) => q.rematch && q.connected)) this.begin();
     });
-    this.onMessage('toLobby', (c) => { if (this.phase === 'result' && this.mode === 'private' && this.of(c)) this.toLobby(); });
+    this.onMessage('toLobby', (c) => { if (this.phase === 'result' && this.hosted && this.of(c)) this.toLobby(); });
     this.onMessage('surrender', (c) => { const p = this.of(c); if (this.phase === 'match' && p) this.finish(1 - p.slot, 'surrender'); });
     this.onMessage('*', (c, type) => log('unknown_message', { room: this.roomId, session: c.sessionId, type: String(type).slice(0, 40) }));
     // Jam sendiri: clock.deltaTime milik Colyseus bisa bernilai 0 terus bila banyak room aktif di satu proses.
@@ -102,6 +102,7 @@ export class FightRoom extends Room {
     return g;
   }
   onJoin(client: Client, _o: unknown, guest: GuestClaims) {
+    if (this.hosted && this.phase === 'result') this.toLobby(); // lawan sebelumnya sudah keluar; yang menunggu diajak kembali ke lobby
     const slot = this.players.some((p) => p.slot === 0) ? 1 : 0;
     this.players.push({ slot, guest, client, connected: true, char: CHARACTER_IDS[slot % CHARACTER_IDS.length], ready: false, rematch: false, loaded: false, ping: 0, dropAt: 0 });
     if (this.players.length === 1) this.host = slot;
@@ -140,7 +141,7 @@ export class FightRoom extends Room {
     if (rest) {
       this.host = rest.slot;
       rest.rematch = false;
-      if (this.phase === 'lobby') { rest.ready = false; this.notice = this.mode === 'private' ? `${p.guest.name} keluar dari room.` : null; }
+      if (this.phase === 'lobby') { rest.ready = false; this.notice = this.hosted ? `${p.guest.name} keluar dari room.` : null; }
     }
     if (this.mode === 'quick' && this.phase === 'lobby') this.deadlineAt = 0;
     if (this.mode === 'quick' && this.phase === 'result') void this.lock(); // lawan baru tidak masuk ke layar hasil
@@ -151,6 +152,8 @@ export class FightRoom extends Room {
   onBeforeShutdown() { this.finished = true; super.onBeforeShutdown(); }
   onDispose() { this.timers.forEach(clearInterval); log('room_disposed', { room: this.roomId }); }
 
+  /** Ada host yang memilih arena dan memulai. */
+  private get hosted() { return this.mode !== 'quick'; }
   private of(c: Client) { return this.players.find((p) => p.client.sessionId === c.sessionId); }
   private bothReady() { return this.players.length === 2 && this.players.every((p) => p.ready && p.connected); }
   private paused() { return this.phase === 'match' && !this.finished && this.players.some((p) => !p.connected); }
@@ -224,7 +227,7 @@ export class FightRoom extends Room {
       this.begin(); // yang belum menekan Siap memakai pilihan terakhirnya
       return;
     }
-    if (this.mode === 'private' && this.phase !== 'match' && now - this.activeAt > TIMES.idle * 1000) {
+    if (this.hosted && this.phase !== 'match' && now - this.activeAt > TIMES.idle * 1000) {
       this.broadcast('bye', 'Room kedaluwarsa karena tidak dipakai.');
       log('room_expired', { room: this.roomId });
       void this.disconnect();
@@ -232,12 +235,19 @@ export class FightRoom extends Room {
     }
     this.broadcastLobby();
   }
-  private changed() { this.activeAt = Date.now(); this.broadcastLobby(); }
+  private changed() { this.activeAt = Date.now(); this.broadcastLobby(); this.advertise(); }
+  /** Papan nama di daftar VS Lokal. Hanya room dengan satu kursi kosong dan host yang masih tersambung. */
+  private advertise() {
+    if (this.mode !== 'lan') return;
+    const p = this.players[0], open = this.players.length === 1 && p.connected;
+    const next = { code: this.roomId, host: p?.guest.name ?? '', char: p?.char ?? '', arena: this.arena, open };
+    if (JSON.stringify(next) !== JSON.stringify(this.metadata)) this.setMetadata(next).catch((e) => log('metadata_failed', { room: this.roomId, error: String(e) }));
+  }
   private lobby(): LobbyState {
     const dropped = this.players.filter((p) => !p.connected).map((p) => p.dropAt);
     const at = this.phase === 'match' && dropped.length ? Math.min(...dropped) : this.phase === 'lobby' ? this.deadlineAt : 0;
     return {
-      mode: this.mode, code: this.mode === 'private' ? this.roomId : '', phase: this.phase, host: this.host, arena: this.arena, paused: this.paused(), notice: this.notice,
+      mode: this.mode, code: this.hosted ? this.roomId : '', phase: this.phase, host: this.host, arena: this.arena, paused: this.paused(), notice: this.notice,
       deadline: at ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : null,
       players: this.players.map((p) => ({ slot: p.slot, name: p.guest.name, connected: p.connected, char: p.char, ready: p.ready, rematch: p.rematch, ping: p.ping })),
     };

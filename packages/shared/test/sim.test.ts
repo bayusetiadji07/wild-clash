@@ -47,10 +47,10 @@ describe('serangan', () => {
     run(t, 45, tap(IN.SPECIAL), IN.BLOCK);
     expect(t.f[1].hp).toBe(1);
   });
-  it('grab menembus blok lalu menjatuhkan', () => {
+  it('grab menembus blok lalu membanting', () => {
     const s = ready();
     const ev = run(s, 90, tap(IN.GRAB), IN.BLOCK);
-    expect(s.f[1].hp).toBe(MAX_HP - CHARACTERS.ragnar.moves.grab.hits[0].damage);
+    expect(s.f[1].hp).toBe(MAX_HP - CHARACTERS.ragnar.moves.throw.hits.reduce((a, h) => a + h.damage, 0));
     expect(ev.some((e) => e.type === 'down')).toBe(true);
   });
   it('dua grab bersamaan saling melepas tanpa damage', () => {
@@ -116,7 +116,8 @@ describe('combo', () => {
       s.f[1].x = ARENA_HALF; s.f[0].x = ARENA_HALF - 0.8; // sudut: kondisi terburuk
       let worst = 0;
       for (let i = 0; i < 1500; i++) {
-        const bits = [IN.LIGHT, IN.HEAVY, IN.SPECIAL, IN.ULT, IN.LIGHT][Math.floor(r() * 5)];
+        const way = [0, IN.DOWN, IN.JUMP][Math.floor(r() * 3)];
+        const bits = [IN.LIGHT, IN.HEAVY, IN.SPECIAL, IN.ULT, IN.LIGHT][Math.floor(r() * 5)] | way;
         s.f[0].meter = 100;
         step(s, [(i % 2 ? bits : 0) | (r() < 0.6 ? IN.RIGHT : 0), 0]);
         s.f[1].hp = MAX_HP;
@@ -124,6 +125,69 @@ describe('combo', () => {
       }
       expect(worst).toBeGreaterThan(1);
       expect(worst).toBeLessThanOrEqual(COMBO_LIMIT);
+    }
+  });
+});
+
+describe('serangan berarah', () => {
+  /** Menjalankan urutan tombol; tiap tombol ditekan begitu jurus sebelumnya mengenai. */
+  const chain = (id: string, bits: number[]) => {
+    const s = ready(id), moves: string[] = [], ev: SimEvent[] = [];
+    let k = 0, top = 0;
+    for (let i = 0; i < 200; i++) {
+      const f = s.f[0], go = k < bits.length && (k === 0 ? f.status === 'idle' : f.contact && f.t > 2 && f.move === moves[k - 1]);
+      const e = step(s, [go ? bits[k] : 0, 0]);
+      if (go) { k++; }
+      for (const x of e) if (x.type === 'swing' && x.by === 0) moves.push(x.move);
+      ev.push(...e); top = Math.max(top, s.f[1].y);
+    }
+    return { s, moves, top, hits: ev.filter((e) => e.type === 'hit') };
+  };
+  for (const id of CHARACTER_IDS) {
+    it(`${id}: pukulan, pukulan naik, lalu pukulan dan tendangan udara tersambung`, () => {
+      const r = chain(id, [IN.LIGHT, IN.LIGHT, IN.JUMP | IN.LIGHT, IN.LIGHT, IN.HEAVY]);
+      expect(r.moves).toEqual(['light', 'light2', 'rise', 'air', 'airKick']);
+      expect(r.hits.map((h) => h.type === 'hit' && h.combo)).toEqual([1, 2, 3, 4, 5]);
+      expect(r.top).toBeGreaterThan(0.6);
+      expect(r.s.f[0].y).toBe(0);
+    });
+    it(`${id}: pukulan bawah tersambung ke sapuan yang menjatuhkan`, () => {
+      const r = chain(id, [IN.DOWN | IN.LIGHT, IN.DOWN | IN.HEAVY]);
+      expect(r.moves).toEqual(['low', 'sweep']);
+      expect(r.hits).toHaveLength(2);
+    });
+    it(`${id}: jongkok menghindari pukulan setinggi kepala, tetapi tidak menghindari serangan bawah`, () => {
+      const hp = (bit: number) => { const s = ready(id); run(s, bit === IN.GRAB ? 120 : 45, (i) => (i === 3 ? bit : 0), IN.DOWN); expect(s.f[1].status === 'crouch' || s.f[1].hp < MAX_HP).toBe(true); return s.f[1].hp; };
+      expect(hp(IN.LIGHT)).toBe(MAX_HP);
+      expect(hp(IN.DOWN | IN.LIGHT)).toBeLessThan(MAX_HP);
+      expect(hp(IN.DOWN | IN.HEAVY)).toBeLessThan(MAX_HP);
+      expect(hp(IN.GRAB)).toBeLessThan(MAX_HP);
+    });
+  }
+  it('sapuan bisa dilompati', () => {
+    const s = ready();
+    run(s, 40, tap(IN.DOWN | IN.HEAVY), (i) => (i === 4 ? IN.JUMP : 0));
+    expect(s.f[1].hp).toBe(MAX_HP);
+  });
+  it('jongkok sambil blok menahan serangan bawah', () => {
+    const s = ready();
+    run(s, 45, tap(IN.DOWN | IN.HEAVY), IN.DOWN | IN.BLOCK);
+    expect(s.f[1].hp).toBe(MAX_HP);
+    expect([s.f[1].status, s.f[1].low]).toEqual(['block', true]);
+  });
+  it('naik dan Heavy bersamaan menjadi tendangan lompat; naik sedikit lebih dulu tetap menjadi pukulan naik', () => {
+    const s = ready('ragnar', 'ragnar', 3);
+    run(s, 6, (i) => (i === 0 ? IN.JUMP | IN.HEAVY : 0));
+    expect(s.f[0].move).toBe('airKick');
+    const t = ready('ragnar', 'ragnar', 3);
+    run(t, 6, (i) => (i < 3 ? IN.JUMP : IN.JUMP | IN.LIGHT));
+    expect(t.f[0].move).toBe('rise');
+  });
+  it('pukulan naik yang terlambat 0,15 detik tetap mengenai lawan yang berdiri, untuk semua petarung', () => {
+    for (const id of CHARACTER_IDS) {
+      const s = ready(id, 'ragnar', 1);
+      run(s, 40, (i) => (i < 9 ? IN.JUMP : i < 14 ? IN.JUMP | IN.LIGHT : 0));
+      expect(s.f[1].hp, id).toBeLessThan(MAX_HP);
     }
   });
 });
@@ -194,7 +258,7 @@ describe('determinisme', () => {
     const a = createMatch('ragnar', 'fenrir');
     let b = cloneMatch(a);
     for (let i = 0; i < 6000; i++) {
-      const inp: [number, number] = [Math.floor(r() * 512), Math.floor(r() * 512)];
+      const inp: [number, number] = [Math.floor(r() * 1024), Math.floor(r() * 1024)];
       step(a, inp); step(b, inp);
       if (i % 37 === 0) b = unpackMatch(JSON.parse(JSON.stringify(packMatch(b))));
     }

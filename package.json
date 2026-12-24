@@ -9,9 +9,11 @@
   "scripts": {
     "dev": "vite packages/client --port 5180 --strictPort",
     "server": "tsx packages/server/src/index.ts",
+    "lokal": "tsx tools/lokal.ts",
     "assets": "tsx tools/build-assets.ts",
     "build": "vite build packages/client",
-    "build:e2e": "tsx tools/build-e2e.ts",
+    "build:e2e": "tsx tools/build-variant.ts e2e",
+    "build:training": "tsx tools/build-variant.ts training",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p ."
   },

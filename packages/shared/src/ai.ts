@@ -10,11 +10,18 @@ const TUNE = {
   hard: { think: 8, block: 0.8, aggro: 0.78, combo: 0.92, grab: 0.2 },
 };
 
-/** Jarak antar petarung yang masih terjangkau jurus ini: dorongan maju + kotak pukul + badan lawan. */
-const reach = (m: Move) => {
-  const h = m.hits[0], go = (m.drive ?? []).reduce((sum, [a, b, v]) => sum + Math.max(0, Math.min(b, h.from) - a + 1) * v * DT, 0);
+/** Kekuatan di antara dua tingkat: 0 = mudah, 1 = sedang, 2 = sulit. Di bawah 0 lebih lunak lagi. */
+function tuneAt(v: number) {
+  const [a, b, u] = v < 1 ? [TUNE.easy, TUNE.normal, v] : [TUNE.normal, TUNE.hard, v - 1];
+  const at = (k: keyof typeof a, min: number) => Math.max(min, a[k] + (b[k] - a[k]) * u);
+  return { think: Math.round(at('think', 4)), block: at('block', 0), aggro: at('aggro', 0.2), combo: at('combo', 0), grab: at('grab', 0) };
+}
+
+/** Jarak antar petarung yang masih terjangkau jurus ini: dorongan maju + kotak pukul terjauh + badan lawan. */
+const reach = (m: Move) => Math.max(...m.hits.map((h) => {
+  const go = (m.drive ?? []).reduce((sum, [a, b, v]) => sum + Math.max(0, Math.min(b, h.from) - a + 1) * v * DT, 0);
   return go + h.box.x + h.box.hx + 0.2;
-};
+}));
 
 export class AiController {
   private hold = 0;
@@ -23,18 +30,18 @@ export class AiController {
   private guard = false;
   private sawAttack = -1;
   private me: 0 | 1;
-  private level: Difficulty;
+  private tune: typeof TUNE.easy | null;
   private rng: () => number;
 
-  constructor(me: 0 | 1, level: Difficulty, rng: () => number = Math.random) {
+  constructor(me: 0 | 1, level: Difficulty | number, rng: () => number = Math.random) {
     this.me = me;
-    this.level = level;
+    this.tune = level === 'dummy' ? null : typeof level === 'number' ? tuneAt(level) : TUNE[level];
     this.rng = rng;
   }
 
   input(s: MatchState): number {
-    if (this.level === 'dummy' || s.phase !== 'fight') return 0;
-    const k = TUNE[this.level];
+    const k = this.tune;
+    if (!k || s.phase !== 'fight') return 0;
     const f = s.f[this.me], o = s.f[1 - this.me];
     const toward = o.x >= f.x ? IN.RIGHT : IN.LEFT;
     const away = toward === IN.RIGHT ? IN.LEFT : IN.RIGHT;
@@ -46,7 +53,10 @@ export class AiController {
       this.sawAttack = s.tick - o.t;
       this.guard = this.rng() < k.block;
     }
-    if (om && this.guard && dist < 2 && o.t < om.hits.at(-1)!.to + 2 && om.id !== 'grab') return IN.BLOCK;
+    // Jurus yang menembus blok dihindari dengan melompat, pada saat terakhir yang masih sempat.
+    if (om?.unblockable && om.id !== 'grab' && !om.hold) {
+      if (this.guard && dist < 2.4 && o.t >= om.startup - 11 && o.t < om.startup - 4 && isFree(f)) return away | IN.JUMP;
+    } else if (om && this.guard && dist < 2 && o.t < om.hits.at(-1)!.to + 2 && om.id !== 'grab' && !om.hold) return IN.BLOCK;
 
     // Lepaskan tombol di antara dua tekanan agar terbaca sebagai tekanan baru.
     if (this.queue.length) return this.queue.shift()!;
@@ -56,11 +66,19 @@ export class AiController {
       if (this.rng() < k.combo * 0.25) {
         if (m.cancels.includes('ultimate') && f.meter >= 100) return this.tap(IN.ULT);
         if (f.move === 'light') return this.tap(IN.LIGHT);
-        if (m.cancels.includes('special') && f.meter >= 25 && f.move === 'heavy') return this.tap(IN.SPECIAL);
-        if (m.cancels.includes('heavy')) return this.tap(IN.HEAVY);
+        if (m.cancels.includes('special') && f.meter >= 25 && (f.move === 'heavy' || f.move === 'sweep')) return this.tap(IN.SPECIAL);
+        // Sesudah dua pukulan: naik mengejar lawan ke udara, menyapu kaki, atau serangan berat.
+        const q = o.status === 'hitstun' ? this.rng() : 1;
+        if (m.cancels.includes('rise') && q < 0.3) return this.tap(IN.JUMP | IN.LIGHT);
+        if (m.cancels.includes('sweep') && q < 0.5) return this.tap(IN.DOWN | IN.HEAVY);
+        if (f.move === 'rise') return this.tap(IN.LIGHT);
+        if (m.cancels.includes('airKick') || m.cancels.includes('heavy')) return this.tap(IN.HEAVY);
       }
       return 0;
     }
+
+    // Lompatan yang turun di dekat lawan diakhiri dengan tendangan.
+    if (f.status === 'jump' && !f.airActed && f.vy < 1 && dist < 1.2 && this.rng() < k.combo * 0.2) return this.tap(IN.HEAVY);
 
     if (s.tick < this.until) return this.hold;
     this.until = s.tick + k.think + Math.floor(this.rng() * k.think);
@@ -79,7 +97,10 @@ export class AiController {
     if (r < k.aggro) {
       if (f.meter >= 100 && this.rng() < k.combo) return this.tap(IN.ULT);
       const q = this.rng();
-      return this.tap(q < k.grab ? IN.GRAB : q < 0.72 ? IN.LIGHT : IN.HEAVY);
+      if (q < k.grab) return this.tap(IN.GRAB);
+      // Pukulan setinggi kepala lewat di atas lawan yang jongkok.
+      if (o.low) return this.tap(q < 0.5 ? IN.DOWN | IN.LIGHT : q < 0.8 ? IN.DOWN | IN.HEAVY : IN.HEAVY);
+      return this.tap(q < 0.56 ? IN.LIGHT : q < 0.68 ? IN.DOWN | IN.LIGHT : q < 0.8 ? IN.DOWN | IN.HEAVY : IN.HEAVY);
     }
     if (r > 0.88) return (this.hold = away);
     if (r > 0.88 - k.block * 0.2) return (this.hold = IN.BLOCK);

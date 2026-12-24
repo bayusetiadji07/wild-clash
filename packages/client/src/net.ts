@@ -1,6 +1,6 @@
 import { Client, type Room } from '@colyseus/sdk';
 import {
-  type HistoryPage, type Profile,
+  type HistoryPage, type LanInfo, type Profile,
   DT, TICK_RATE, cloneMatch, createMatch, packMatch, step, unpackMatch, type LobbyState, type MatchResult, type MatchState,
   type SimEvent, type Snapshot,
 } from '@wild-clash/shared';
@@ -9,6 +9,9 @@ import type { Session } from './game/session.ts';
 
 /** Dev: server di port 2567 pada host yang sama. Produksi: satu origin, kecuali VITE_SERVER_URL diisi. */
 export const SERVER: string = import.meta.env.VITE_SERVER_URL || (import.meta.env.DEV ? `${location.protocol}//${location.hostname}:2567` : location.origin);
+
+/** false = versi khusus Training di hosting statis: tidak ada server yang dihubungi sama sekali. */
+export const ONLINE = import.meta.env.VITE_ONLINE !== '0';
 
 export interface Guest { id: string; name: string; token: string }
 const GUEST_KEY = 'wc.guest', RECON_KEY = 'wc.reconnect';
@@ -35,6 +38,14 @@ export async function renameGuest(token: string, name: string): Promise<Guest> {
 export const fetchProfile = (token: string) => api<Profile>('/api/profile', { token });
 export const fetchHistory = (token: string, before: number) => api<HistoryPage>('/api/history', { token, before });
 
+/** null = server ini bukan tuan rumah jaringan lokal. Melempar bila server tidak menjawab. */
+export async function fetchLan(): Promise<LanInfo | null> {
+  let r: Response;
+  try { r = await fetch(`${SERVER}/api/lan`, { signal: AbortSignal.timeout(4000) }); } catch { throw new Error('Server tidak bisa dihubungi.'); }
+  if (r.status === 429) throw new Error('Terlalu banyak permintaan. Tunggu sebentar.');
+  return r.ok && r.headers.get('content-type')?.includes('json') ? r.json() : null;
+}
+
 export interface NetHandlers {
   lobby(l: LobbyState, slot: number): void;
   start(m: { matchId: string; arena: string; chars: [string, string]; names: [string, string]; slot: 0 | 1 }): void;
@@ -54,7 +65,7 @@ export class Net {
   constructor(h: NetHandlers) { this.h = h; }
 
   private client(token: string) { const c = new Client(SERVER); c.auth.token = token; return c; }
-  create(g: Guest) { return this.enter(() => this.client(g.token).create('private', {})); }
+  create(g: Guest, room: 'private' | 'lan' = 'private') { return this.enter(() => this.client(g.token).create(room, {})); }
   join(g: Guest, code: string) { return this.enter(() => this.client(g.token).joinById(code, {})); }
   quick(g: Guest) { return this.enter(() => this.client(g.token).joinOrCreate('quick', {})); }
 

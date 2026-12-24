@@ -1,9 +1,22 @@
 # Deployment
 
-Belum di-deploy ke mana pun. Panduan ini baru dicoba di komputer lokal.
+- **Versi tanpa online** (Petualangan dan Training) dipasang di Vercel: https://wild-clash-beta.vercel.app. Terakhir dipasang 25 Desember 2026, dari kode yang sama dengan commit hari itu.
+- **Server game online** belum di-deploy ke mana pun. Panduannya di bawah baru dicoba di komputer lokal.
+
+## Versi tanpa online di Vercel
+Halaman statis tanpa server. Quick Match, Private Room, dan Profil dinonaktifkan dan diberi keterangan. Match VS Lokal tidak bisa berjalan di sana; menunya mengantar pemain ke alamat komputer tuan rumah.
+```
+npm run build:training
+npx tsx tools/training.ts
+cd .data/training
+vercel deploy --prebuilt --prod
+```
+Proyek Vercel-nya bernama `wild-clash`. Folder `.data/training` tidak ikut ke GitHub, jadi di komputer lain jalankan dulu `vercel link --project wild-clash` di folder itu. Proyek ini tidak tersambung ke GitHub: push tidak mengubah situsnya.
+
+# Server game online
 
 ## Kebutuhan
-- Host yang menjalankan satu proses Node terus-menerus dan mendukung WebSocket (VPS, Railway, Render, Fly.io, dan sejenisnya). Hosting serverless seperti Vercel Functions tidak cocok untuk server game ini.
+- Host yang menjalankan satu proses Node terus-menerus dan mendukung WebSocket (VPS, Railway, Render, Fly.io, dan sejenisnya). Vercel Functions tidak cocok untuk server game ini walau mendukung WebSocket: dua pemain bisa masuk ke instance yang berbeda, dan koneksi diputus saat batas durasi tercapai (300 detik di paket Hobby).
 - Node 22 atau lebih baru. Dikembangkan dengan Node 26.
 - HTTPS. Tanpa itu, halaman HTTPS tidak bisa membuka koneksi game.
 - Lokasi server dekat pemain. Untuk Indonesia, Singapura atau Jakarta.
@@ -24,7 +37,8 @@ Bila `packages/client/dist` ada, server juga menyajikan halaman game di alamat y
 | `DATA_DIR` | salah satu | folder untuk database tertanam, bila tidak memakai PostgreSQL. Harus folder yang tidak terhapus saat deploy, dan hanya untuk satu proses server |
 | `PORT` | tidak | default 2567 |
 | `TRUST_PROXY` | bila ada proxy | jumlah proxy di depan server, biasanya `1`. Tanpa ini, semua pemain di balik proxy terhitung satu IP oleh pembatas laju |
-| `ALLOWED_ORIGIN` | bila halaman di domain lain | misalnya `https://game.contoh.id` |
+| `ALLOWED_ORIGIN` | bila halaman di domain lain | misalnya `https://game.contoh.id`. Situs lain tidak bisa membaca jawaban server |
+| `LAN` | tidak | `1` membuka VS Lokal, yang memperlihatkan alamat dalam komputer dan nama host room. Mati secara bawaan bila `NODE_ENV=production` |
 
 ## Halaman dan server terpisah
 Build dengan `VITE_SERVER_URL=https://server.contoh.id npm run build`, unggah `packages/client/dist` ke hosting statis, lalu isi `ALLOWED_ORIGIN` di server.

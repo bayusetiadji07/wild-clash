@@ -17,7 +17,7 @@ import { arenaMood } from './arenaMoods.ts';
 import type { Vfx } from './vfx.ts';
 
 /** Kerak lava yang bisa diulang ke segala arah: retakan terang di antara lempeng gelap. */
-function lavaTexture(scene: Scene) {
+export function lavaTexture(scene: Scene) {
   const S = 256, t = new DynamicTexture('lava', S, scene, true), c = t.getContext() as unknown as CanvasRenderingContext2D, img = c.createImageData(S, S);
   const seed = (x: number, y: number, k: number) => { const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
   const cells = 6;
@@ -74,6 +74,10 @@ export class ArenaView {
   private sway: { node: TransformNode; k: number; amp: number }[] = [];
   private torches: PointLight[] = [];
   private air: { dispose(): void }[] = [];
+  private wind: ((x: number) => void) | null = null;
+  /** Hembusan dari aturan babak, -1 sampai 1. Mengalahkan angin suasana supaya arahnya terbaca. */
+  gale = 0;
+  private cars: { node: TransformNode; v: number }[] = [];
   private flows: { tex: DynamicTexture; u: number; v: number }[] = [];
   private c: AssetContainer;
   private scene: Scene;
@@ -88,6 +92,8 @@ export class ArenaView {
       const mat = m.material as PBRMaterial | null;
       if (mat?.name === 'sky') { mat.unlit = true; mat.fogEnabled = false; mat.backFaceCulling = false; m.applyFog = false; }
       if (mat?.name === 'glow') { mat.unlit = true; m.applyFog = false; }
+      if (mat?.name === 'wet') { mat.specularIntensity = 0.12; mat.roughness = 0.46; } // basah, tetapi pantulannya tidak menyilaukan
+      if (mat?.name === 'ice') { mat.specularIntensity = 0.35; mat.roughness = 0.3; }
       if (mat?.name.startsWith('lava')) {
         const fall = mat.name === 'lavafall', tex = lavaTexture(scene);
         mat.unlit = true; mat.backFaceCulling = false; mat.albedoTexture = tex;
@@ -95,13 +101,15 @@ export class ArenaView {
         this.flows.push({ tex, u: fall ? 0 : 0.008, v: fall ? -0.42 : 0.014 });
       }
       m.receiveShadows = m.name === 'temple' || m.name === 'floor';
-      if (m.name.startsWith('sway_')) this.sway.push({ node: m, k: Math.random() * 6, amp: m.name.includes('canopy') ? 0.012 : m.name.includes('vine') ? 0.06 : 0.035 });
+      if (m.name.startsWith('sway_')) this.sway.push({ node: m, k: Math.random() * 6, amp: m.name.includes('canopy') ? 0.012 : m.name.includes('vine') ? 0.06 : /flags|bell/.test(m.name) ? 0.012 : 0.035 });
       if (m.name.startsWith('torch_')) {
         const l = new PointLight(m.name, m.position.add(new Vector3(0, 0.5, 0.5)), scene);
-        l.diffuse = Color3.FromHexString(arenaMood(id).torch); l.intensity = 14; l.range = 6; l.setEnabled(false);
+        l.diffuse = Color3.FromHexString(arenaMood(id).torch[m.name === 'torch_L' ? 0 : 1]); l.intensity = 14; l.range = 6; l.setEnabled(false);
         this.torches.push(l);
       }
-      if (!m.name.startsWith('sway_')) m.freezeWorldMatrix();
+      const fly = /^fly_(\d)/.exec(m.name); // lalu lintas jauh di latar; arah bergantian
+      if (fly) { const dir = Number(fly[1]) % 2 ? -1 : 1; m.scaling.x = dir; if (dir < 0) mat!.backFaceCulling = false; this.cars.push({ node: m, v: dir * (2.2 + Number(fly[1]) * 0.7) }); }
+      if (!fly && !m.name.startsWith('sway_')) m.freezeWorldMatrix();
     }
   }
   get casters() { return this.c.meshes.filter((m) => /palm|fern/.test(m.name)); }
@@ -117,16 +125,27 @@ export class ArenaView {
     l.rim.intensity = m.rim[0]; l.rim.diffuse = C(m.rim[1]);
     vfx.dustColor(...m.dust);
     this.air = [vfx.motes(m.air), ...(m.shafts ? vfx.shafts() : [])];
-    for (const t of this.torches) { t.setEnabled(true); this.air.push(vfx.flame(t.position.subtract(new Vector3(0, 0.5, 0.5)))); }
+    if (m.rain) this.air.push(vfx.rain());
+    if (m.snow) { const w = vfx.snow(); this.air.push(w); this.wind = w.blow; }
+    for (const t of this.torches) { t.setEnabled(true); if (!m.lamp) this.air.push(vfx.flame(t.position.subtract(new Vector3(0, 0.5, 0.5)))); }
   }
   hide() {
-    this.air.forEach((a) => a.dispose()); this.air = [];
+    this.air.forEach((a) => a.dispose()); this.air = []; this.wind = null;
     this.torches.forEach((t) => t.setEnabled(false));
     this.c.removeAllFromScene();
   }
   update(time: number, dt: number) {
-    for (const s of this.sway) { s.node.rotation.z = Math.sin(time * 1.1 + s.k) * s.amp; s.node.rotation.x = Math.sin(time * 0.8 + s.k * 1.7) * s.amp; }
-    for (const [i, l] of this.torches.entries()) l.intensity = 13 + Math.sin(time * 11 + i * 2) * 2 + Math.sin(time * 23) * 1.2;
+    // Angin bertiup berhembus-hembus ke kiri; tanpa angin, kain hanya mengayun pelan.
+    const calm = this.wind ? 0.55 + 0.3 * Math.sin(time * 0.43) + 0.15 * Math.sin(time * 1.13) : 0;
+    const gust = this.wind ? calm * (1 - Math.abs(this.gale)) - this.gale * 3.2 : 0;
+    this.wind?.(gust);
+    for (const s of this.sway) {
+      const k = 1 + calm * 1.6, w = 1 + calm * 0.9;
+      s.node.rotation.z = Math.sin(time * 1.1 * w + s.k) * s.amp * k - gust * s.amp * 2.2; s.node.rotation.x = Math.sin(time * 0.8 * w + s.k * 1.7) * s.amp * k;
+    }
+    const lamp = arenaMood(this.id).lamp;
+    for (const c of this.cars) { c.node.position.x += c.v * dt; if (Math.abs(c.node.position.x) > 26) c.node.position.x = -Math.sign(c.v) * 26; }
+    for (const [i, l] of this.torches.entries()) l.intensity = lamp ? 15 + Math.sin(time * 1.7 + i * 2) * 1.5 : 13 + Math.sin(time * 11 + i * 2) * 2 + Math.sin(time * 23) * 1.2;
     for (const f of this.flows) { f.tex.uOffset = (f.tex.uOffset + f.u * dt) % 1; f.tex.vOffset = (f.tex.vOffset + f.v * dt) % 1; }
   }
 }

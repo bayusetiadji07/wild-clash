@@ -1,7 +1,9 @@
 /** Perkakas bersama untuk membangun arena: muka datar, balok, dan penanda gameplay. */
 import { add, cross, mul, norm, smooth, sub, type MeshData, type V3 } from './sculpt.ts';
 
-export interface ArenaNode { name: string; mesh: MeshData; material: 'stone' | 'leaf' | 'bark' | 'sky' | 'glow' | 'lava' | 'lavafall' | 'collider'; at?: V3 }
+export interface ArenaNode { name: string; mesh: MeshData; material: 'stone' | 'wet' | 'leaf' | 'bark' | 'sky' | 'glow' | 'lava' | 'lavafall' | 'snow' | 'ice' | 'collider'
+  /** Khusus dunia jelajah. */
+  | 'terrain' | 'foliage' | 'water'; at?: V3 }
 /** shade = pengali kecerahan: bangunan di latar dibuat teduh supaya petarung menonjol. tint = pewarnaan batu tiap arena. */
 export const kit = { seed: 11, shade: 1, tint: (_p: V3, _up: number, base: V3): V3 => base, base: (): V3 => [0.5, 0.5, 0.5] };
 export const R = () => ((kit.seed = (kit.seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);

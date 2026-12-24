@@ -3,12 +3,12 @@ import { R, block, empty, face, kit, markers, rr, type ArenaNode } from './arena
 import { add, blob, clamp, cone, hex, merge, mix, mul, noise, sculpt, smooth, type MeshData, type Paint, type Prim, type V3 } from './sculpt.ts';
 
 const basalt = hex('#77706f'), dark = hex('#3a3437'), ash = hex('#a89a90'), rust = hex('#7a3a26'), hot = hex('#ff7a1c'), gold = hex('#e0a035');
-function tint(p: V3, up: number, base: V3): V3 {
+export function tint(p: V3, up: number, base: V3): V3 {
   const g = noise([p[0] * 1.3, p[1] * 1.3, p[2] * 1.3]) * 0.5 + noise([p[0] * 5, p[1] * 5, p[2] * 5]) * 0.25;
   return mix(mix(base, dark, clamp(0.3 + g)), up > 0.5 ? ash : rust, smooth(0.15, 0.55, g) * 0.45);
 }
 /** Kolom basal segi enam. glow = seberapa merah kaki kolomnya (tersorot lava). */
-function hexCol(m: MeshData, x: number, z: number, r: number, y0: number, y1: number, o: { base?: V3; glow?: number; lean?: number; bev?: number } = {}) {
+export function hexCol(m: MeshData, x: number, z: number, r: number, y0: number, y1: number, o: { base?: V3; glow?: number; lean?: number; bev?: number } = {}) {
   const { base = mix(basalt, dark, R() * 0.6), glow = 0, lean = 0, bev = 0.03 } = o, yaw = rr(-0.03, 0.03);
   const P = (k: number, rad: number, y: number, t: number): V3 => { const a = (k * Math.PI) / 3 + yaw; return [x + Math.cos(a) * rad + lean * t, y, z + Math.sin(a) * rad]; };
   const top = Array.from({ length: 6 }, (_, k) => P(5 - k, r - bev, y1, 1));
