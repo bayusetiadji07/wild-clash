@@ -1,0 +1,1 @@
+{"name":"@wild-clash/client","private":true,"version":"0.1.0","type":"module","main":"src/index.ts","dependencies":{"@babylonjs/core":"^9.40.0","@babylonjs/loaders":"^9.40.0","@colyseus/sdk":"^0.18.10","@fontsource/barlow-condensed":"^5.3.1","@fontsource/bowlby-one":"^5.3.1","react":"^19.3.1","react-dom":"^19.3.1"}}
