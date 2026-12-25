@@ -20,5 +20,5 @@ export function explore(hero: string, chapter: number, level: (typeof LEVEL_IDS)
 }
 if (process.argv[1]?.endsWith('worldBalance.ts')) for (const level of process.argv[2] ? [process.argv[2] as (typeof LEVEL_IDS)[number]] : LEVEL_IDS) for (const skill of [0.2, 0.7]) {
   const rows = Array.from({ length: REGIONS }, (_, c) => CHARACTER_IDS.map((h) => explore(h, c, level, skill)));
-  console.log(level.padEnd(7), `terampil ${skill}`, rows.map((r) => `${r.filter((x) => x.done).length}/8 ${Math.round(r.reduce((a, x) => a + x.seconds, 0) / 8)} dtk, tumbang ${r.reduce((a, x) => a + x.falls, 0)}, terendah ${Math.round(r.reduce((a, x) => a + x.low, 0) / 8)}`).join(' | '));
+  console.log(level.padEnd(7), `terampil ${skill}`, rows.map((r) => `${r.filter((x) => x.done).length}/${r.length} ${Math.round(r.reduce((a, x) => a + x.seconds, 0) / r.length)} dtk, tumbang ${r.reduce((a, x) => a + x.falls, 0)}, terendah ${Math.round(r.reduce((a, x) => a + x.low, 0) / r.length)}`).join(' | '));
 }

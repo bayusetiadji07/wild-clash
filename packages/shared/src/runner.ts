@@ -1,5 +1,8 @@
-/** Menjalankan satu match di server. Satu-satunya masukan dari client adalah [seq, bit tombol]. */
-import { IN, INPUT_MASK, createMatch, packMatch, step, type MatchState, type Snapshot } from '@wild-clash/shared';
+/** Menjalankan satu match di tempat yang berwenang: server, atau HP pembuat room. Satu-satunya masukan dari pemain adalah [seq, bit tombol]. */
+import { IN, INPUT_MASK } from './config.ts';
+import { packMatch } from './pack.ts';
+import type { Snapshot } from './protocol.ts';
+import { createMatch, step, type MatchState } from './sim.ts';
 
 const MAX_QUEUE = 24;
 const CATCH_UP = 6; // antrean lebih panjang dari ini berarti latensi menumpuk
@@ -16,10 +19,11 @@ export class MatchRunner {
 
   constructor(charA: string, charB: string) { this.state = createMatch(charA, charB); }
 
+  /** Nomor input terbaru yang sudah diterima. */
+  newest(slot: 0 | 1) { return this.queues[slot].at(-1)?.seq ?? this.ack[slot]; }
   /** Pesan yang bentuknya salah ditolak seluruhnya; tidak pernah diperbaiki diam-diam. */
   push(slot: 0 | 1, msg: unknown): boolean {
-    const q = this.queues[slot];
-    const newest = q.length ? q.at(-1)!.seq : this.ack[slot];
+    const q = this.queues[slot], newest = this.newest(slot);
     const ok = Array.isArray(msg) && msg.length === 2 && Number.isSafeInteger(msg[0]) && Number.isInteger(msg[1])
       && msg[1] >= 0 && (msg[1] & ~INPUT_MASK) === 0 && msg[1] <= INPUT_MASK && msg[0] > newest && msg[0] <= newest + 600;
     if (!ok) { this.rejected[slot]++; return false; }

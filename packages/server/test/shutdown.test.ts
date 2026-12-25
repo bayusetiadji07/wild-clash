@@ -3,7 +3,7 @@ import { Client } from '@colyseus/sdk';
 import { expect, it, vi } from 'vitest';
 process.env.LOG = 'off';
 const { createApp } = await import('../src/app.ts');
-const { MatchRunner } = await import('../src/runner.ts');
+const { MatchRunner } = await import('@wild-clash/shared');
 
 it('room error dan server dimatikan: match dibatalkan tanpa hasil', async () => {
   const store = { visit: async (g: { name: string }) => g.name, record: vi.fn(), close: vi.fn(async () => {}) };

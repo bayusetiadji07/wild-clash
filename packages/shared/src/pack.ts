@@ -3,7 +3,7 @@ import { CHARACTER_IDS } from './characters.ts';
 import { MOVE_IDS, PHASES, STATUS, type Fighter, type MatchState } from './sim.ts';
 
 const NUM = ['x', 'y', 'vx', 'vy', 'facing', 'hp', 'meter', 't', 'hitMask', 'stun', 'combo', 'comboDmg',
-  'invuln', 'bufT', 'prev', 'tapDir', 'tapT', 'wins', 'dealt', 'bestCombo'] as const;
+  'invuln', 'venom', 'armor', 'bufT', 'prev', 'tapDir', 'tapT', 'wins', 'dealt', 'bestCombo'] as const;
 const FSIZE = NUM.length + 7;
 
 const packFighter = (f: Fighter): number[] => [

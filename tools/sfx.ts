@@ -56,6 +56,21 @@ const RECIPES: Record<string, Recipe> = {
   'cry-nox.0': { layers: [L('cry-nox.0')], max: 1.4 }, 'cry-nox.1': { layers: [L('cry-nox.1')], max: 0.6 },
   'cry-aeris.0': { layers: [L('cry-aeris.1')], max: 1.2, level: 0.7 }, 'cry-aeris.1': { layers: [L('cry-aeris.0')], max: 0.55, level: 0.6 },
   'cry-krok.0': { layers: [L('cry-krok.1', 45, 1, 0.85)], max: 1.6, level: 1.1 }, 'cry-krok.1': { layers: [L('cry-krok.2', 45, 1, 0.85)], max: 0.7 },
+  'cry-komo.0': { layers: [L('cry-komo.0', 45, 1, 0.92)], max: 1.6, level: 1.05 }, 'cry-komo.1': { layers: [L('cry-komo.2')], max: 0.66, level: 0.95 },
+  'cry-badra.0': { layers: [L('cry-badra.3', 45, 1, 0.86)], max: 1.4, level: 1.1 }, 'cry-badra.1': { layers: [L('cry-badra.0', 45, 1, 0.9)], max: 0.7 },
+  'cry-mao.0': { layers: [L('cry-mao.3', 45, 1, 0.92)], max: 1.8, level: 1.1 }, 'cry-mao.1': { layers: [L('cry-mao.2')], max: 0.7 },
+  'cry-king.0': { layers: [L('cry-king.1')], max: 1.3, level: 0.9 }, 'cry-king.1': { layers: [L('cry-king.3')], max: 0.62, level: 0.8 },
+  'cry-sisik.0': { layers: [L('cry-sisik.1', 45, 1, 0.92, 0, 1.12), L('cry-sisik.2', 160, 0.5)], max: 1.4, level: 1.05 }, 'cry-sisik.1': { layers: [L('cry-sisik.2')], max: 0.62, level: 0.95 },
+  'cry-cili.0': { layers: [L('cry-cili.2')], max: 1.2, level: 0.8 }, 'cry-cili.1': { layers: [L('cry-cili.0')], max: 0.5, level: 0.75 },
+  'cry-kasu.0': { layers: [L('cry-kasu.2', 40, 1, 0.9)], max: 1.8, level: 1.15 }, 'cry-kasu.1': { layers: [L('cry-kasu.1', 45, 1, 1, 0, 0.3)], max: 0.72, level: 1.05 },
+  // bola sisik menggelinding di lantai batu
+  'roll.0': { layers: [L('roll.0', 90)], max: 1.1, level: 0.9 }, 'roll.1': { layers: [L('roll.1', 90)], max: 1.1, level: 0.9 },
+  // telapak menepis pukulan, dan gada King menghantam lantai
+  'parry.0': { layers: [L('parry.0', 120)], max: 0.4, level: 0.95 }, 'parry.1': { layers: [L('parry.1', 120)], max: 0.4, level: 0.95 },
+  'mace.0': { layers: [L('mace.0'), L('quake.1', 60, 0.45)], max: 1, level: 1.2 }, 'mace.1': { layers: [L('mace.1'), L('quake.3', 60, 0.45)], max: 1, level: 1.2 },
+  // racun menyembur, dan pukulan yang ditahan kulit badak
+  'spit.0': { layers: [L('spit.0', 160)], max: 0.4, level: 0.75 }, 'spit.1': { layers: [L('spit.2', 160), L('spit.1', 300, 0.4)], max: 0.4, level: 0.75 },
+  'armor.0': { layers: [L('armor.1'), L('down.1', 60, 0.5, 1.2)], max: 0.28 }, 'armor.1': { layers: [L('armor.3'), L('down.2', 60, 0.5, 1.2)], max: 0.28 },
   'cry-pandu.0': { layers: [L('cry-pandu.3')], max: 1, level: 0.85 }, 'cry-pandu.1': { layers: [L('cry-pandu.2')], max: 0.5, level: 0.75 },
 };
 

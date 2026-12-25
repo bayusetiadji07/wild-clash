@@ -6,6 +6,12 @@ import { toward } from '../game/screen.ts';
 import { RULES, STAGES, stagesOf } from '../story/story.ts';
 import { AudioSettings, Btn, ControlList } from './App.tsx';
 
+/** Bagian bar HP yang masih akan dikuras racun, digambar hijau tepat di ujung sisa HP. */
+export function drainMark(el: HTMLElement, hp: number, venom: number) {
+  const n = Math.max(0, Math.min(venom, hp)).toFixed(3);
+  el.style.setProperty('--n', n); if (n !== '0.000') el.style.setProperty('--at', (hp - Number(n)).toFixed(3));
+}
+
 /** HUD dibaca langsung dari simulasi tiap frame lewat ref, tanpa render ulang React. */
 export function Battle() {
   const s = useApp();
@@ -19,7 +25,7 @@ export function Battle() {
   useEffect(() => {
     const el = root.current!;
     const $ = (q: string) => el.querySelector<HTMLElement>(q)!;
-    const bars = [0, 1].map((i) => ({ hp: $(`.p${i} .hp i`), lag: $(`.p${i} .hp u`), meter: $(`.p${i} .meter i`), wrap: $(`.p${i} .meter`), wins: $(`.p${i} .wins`), combo: $(`.combo.c${i}`) }));
+    const bars = [0, 1].map((i) => ({ hp: $(`.p${i} .hp i`), lag: $(`.p${i} .hp u`), toxin: $(`.p${i} .hp s`), meter: $(`.p${i} .meter i`), wrap: $(`.p${i} .meter`), wins: $(`.p${i} .wins`), combo: $(`.combo.c${i}`) }));
     const clock = $('.clock'), gale = el.querySelector<HTMLElement>('.gale');
     const lag = [1, 1];
     const comboSeen = [0, 0], comboAt = [0, 0];
@@ -36,6 +42,7 @@ export function Battle() {
         b.hp.style.transform = `scaleX(${hp})`;
         b.lag.style.transform = `scaleX(${lag[i]})`;
         b.hp.classList.toggle('low', hp < 0.25);
+        drainMark(b.toxin, hp, Math.min(f.venom, f.hp - 1) / MAX_HP);
         b.meter.style.transform = `scaleX(${f.meter / MAX_METER})`;
         b.wrap.classList.toggle('full', f.meter >= MAX_METER);
         if (b.wins.dataset.n !== String(f.wins)) { b.wins.dataset.n = String(f.wins); [...b.wins.children].forEach((c, k) => c.classList.toggle('on', k < f.wins)); }
@@ -75,7 +82,7 @@ export function Battle() {
           <div key={i} className={`p p${i} ${chars[i]}`}>
             {s.portraits[i] && <img src={s.portraits[i]} alt="" />}
             <div className="col">
-              <div className="hp"><u /><i /></div>
+              <div className="hp"><u /><i /><s title="Racun" /></div>
               <div className="line"><b>{names[i]}</b><span>{s.story.fighting ? CHARACTERS[chars[i]].style : CHARACTERS[chars[i]].name}</span><div className="wins" aria-label="Ronde dimenangkan">{Array.from({ length: ROUNDS_TO_WIN }, (_, k) => <i key={k} />)}</div></div>
               <div className="meter"><i /></div>
             </div>

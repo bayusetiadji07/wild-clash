@@ -20,7 +20,7 @@ describe.each(CHARACTER_IDS.flatMap((c) => [[c, 'penuh', 150_000], [c, 'low', 55
     const d = await read(kind === 'penuh' ? id : `${id}.${kind}`), ref = await read('ragnar');
     // Tulang dasar sama supaya klip bersama berlaku; tulang tambahan (sayap) hanya boleh di belakang.
     expect(joints(d).slice(0, joints(ref).length)).toEqual(joints(ref));
-    expect(joints(d).slice(joints(ref).length).every((j) => j.startsWith('wing'))).toBe(true);
+    expect(joints(d).slice(joints(ref).length).every((j) => /^(wing|hammer)/.test(j))).toBe(true);
     expect(clips(d)).toEqual(clips(ref));
     expect(clips(d)).toEqual(expect.arrayContaining([...MOVE_IDS]));
     expect(d.getRoot().listMaterials().map((m) => m.getName())).toEqual(expect.arrayContaining(['fur', 'cloth', 'claw', 'eye']));
@@ -29,9 +29,8 @@ describe.each(CHARACTER_IDS.flatMap((c) => [[c, 'penuh', 150_000], [c, 'low', 55
   });
 });
 it('sendi pemukul tiap petarung ada di rangka, paling banyak dua', async () => {
-  const names = joints(await read('ragnar'));
   expect(Object.keys(LOOKS)).toEqual(CHARACTER_IDS);
-  for (const l of Object.values(LOOKS)) for (const m of MOVE_IDS) { expect(l.striker[m].length).toBeLessThanOrEqual(2); for (const j of l.striker[m]) expect(names).toContain(j); }
+  for (const [id, l] of Object.entries(LOOKS)) { const names = joints(await read(id)); for (const m of MOVE_IDS) { expect(l.striker[m].length).toBeLessThanOrEqual(2); for (const j of l.striker[m]) expect(names, id).toContain(j); } }
 });
 it.each(ARENA_IDS)('arena %s: batas gameplay terpisah dari dekorasi, suasana tersedia', async (id) => {
   expect(existsSync(file(id)) && !!arenaMood(id)).toBe(true);

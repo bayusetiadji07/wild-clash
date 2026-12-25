@@ -29,7 +29,7 @@ const HUB = at(0, 11);
 
 const PLANS: Plan[] = [
   {
-    arena: 'jungle-temple', rivals: [at(-19, -5)], shards: [at(-26, 20), at(27, 8), at(16, -20)], fruits: [at(-9, 26), at(20, 25), at(-30, 3), at(6, -9), at(-14, -24)], roam: [at(4, 0), at(-3, -17), at(-27, -14), at(27, -8)],
+    arena: 'jungle-temple', rivals: [at(-19, -5), at(18, -7), at(-15, -19)], shards: [at(-26, 20), at(27, 8), at(16, -20)], fruits: [at(-9, 26), at(20, 25), at(-30, 3), at(6, -9), at(-14, -24)], roam: [at(4, 0), at(-3, -17), at(-27, -14), at(27, -8)],
     pools: [{ ...at(14, 17), r: 4.6, kind: 'air' }, { ...at(-13, 6), r: 3.4, kind: 'air' }], hill: 2.2, rim: 9,
     scatter: [
       { kind: 'tree', n: 34, s: [0.85, 1.3], r: 0.62, gap: 3.6, off: 3 }, { kind: 'tree', n: 40, s: [1, 1.5], r: 0.7, gap: 3, off: 3, edge: true }, { kind: 'palm', n: 20, s: [0.85, 1.25], r: 0.3, gap: 2.4, off: 2 },
@@ -38,7 +38,7 @@ const PLANS: Plan[] = [
     fixed: [['face', -23, -9, 60, 1.1], ['face', 6, -34, -14, 1], ['face', -6, -34, 14, 1], ['wall', 21, -23, 40, 1], ['wall', 11, -24, -35, 1], ['wall', -31, 24, 50, 1], ['wall', 32, 4, 80, 1]],
   },
   {
-    arena: 'neon-city', rivals: [at(19, -3)], shards: [at(-27, 13), at(27, 21), at(-15, -20)], fruits: [at(10, 27), at(-20, 28), at(30, -8), at(-6, -7), at(12, -22)], roam: [at(-3, 1), at(3, -18), at(-28, -5), at(29, 6)],
+    arena: 'neon-city', rivals: [at(19, -3), at(-20, -3), at(16, -17)], shards: [at(-27, 13), at(27, 21), at(-15, -20)], fruits: [at(10, 27), at(-20, 28), at(30, -8), at(-6, -7), at(12, -22)], roam: [at(-3, 1), at(3, -18), at(-28, -5), at(29, 6)],
     pools: [], hill: 0, rim: 0,
     scatter: [
       { kind: 'tower', n: 13, s: [0.9, 1.15], r: 3.4, gap: 9, off: 5.2, aim: 'jalan' }, { kind: 'stall', n: 14, s: [0.95, 1.1], r: 1.25, gap: 4.5, off: 2.7, aim: 'jalan' }, { kind: 'car', n: 12, s: [1, 1], r: 1.35, gap: 5, off: 2.6, aim: 'sejajar' },
@@ -47,7 +47,7 @@ const PLANS: Plan[] = [
     fixed: Array.from({ length: 34 }, (_, i): [string, number, number, number, number] => { const a = ((i + 0.5) / 34) * Math.PI * 2; return [i % 2 ? 'tower' : 'block', Math.sin(a) * 46.6, Math.cos(a) * 46.6, (a * 180) / Math.PI + 180, 1.15 + (i % 3) * 0.16]; }),
   },
   {
-    arena: 'frozen-mountain', rivals: [at(-20, 1)], shards: [at(25, 22), at(-26, 23), at(18, -17)], fruits: [at(9, 25), at(-31, 6), at(31, 2), at(-4, -6), at(-16, -22)], roam: [at(4, 2), at(-4, -19), at(-29, -9), at(30, -6)],
+    arena: 'frozen-mountain', rivals: [at(-20, 1), at(20, -5), at(-21, -15)], shards: [at(25, 22), at(-26, 23), at(18, -17)], fruits: [at(9, 25), at(-31, 6), at(31, 2), at(-4, -6), at(-16, -22)], roam: [at(4, 2), at(-4, -19), at(-29, -9), at(30, -6)],
     pools: [{ ...at(12, 6), r: 6, kind: 'es' }, { ...at(-12, -13), r: 4.6, kind: 'es' }], hill: 3, rim: 13,
     scatter: [
       { kind: 'pine', n: 52, s: [0.8, 1.5], r: 0.45, gap: 2.7, off: 2.6 }, { kind: 'pine', n: 54, s: [1.1, 1.8], r: 0.5, gap: 2.5, off: 2.6, edge: true }, { kind: 'rock', n: 26, s: [0.7, 1.9], r: 0.74, gap: 2.2, off: 1.9 },
@@ -56,7 +56,7 @@ const PLANS: Plan[] = [
     fixed: [['flags', -4, 30, 0, 1], ['flags', 4, 30, 0, 1], ['flags', -24, -2, 60, 1], ['wall', 23, -20, 30, 1], ['wall', 30, 25, 60, 1], ['wall', -31, 27, -50, 1]],
   },
   {
-    arena: 'lava-kingdom', rivals: [at(-20, 3), at(20, -6)], shards: [at(-25, 23), at(27, 16), at(-15, -21)], fruits: [at(8, 26), at(-31, 8), at(31, 2), at(3, -4), at(12, -24)], roam: [at(-4, 0), at(4, -18), at(-29, -3), at(31, -8)],
+    arena: 'lava-kingdom', rivals: [at(-20, 3), at(20, -6), at(14, -19)], shards: [at(-25, 23), at(27, 16), at(-15, -21)], fruits: [at(8, 26), at(-31, 8), at(31, 2), at(3, -4), at(12, -24)], roam: [at(-4, 0), at(4, -18), at(-29, -3), at(31, -8)],
     pools: [{ ...at(19, 7), r: 4.6, kind: 'lava' }, { ...at(-4.6, -9), r: 3.2, kind: 'lava' }, { ...at(-13, 15), r: 3.2, kind: 'lava' }, { ...at(28, -17), r: 5, kind: 'lava' }, { ...at(-30, -12), r: 5, kind: 'lava' }, { ...at(19, 28), r: 3.4, kind: 'lava' }], hill: 2, rim: 11,
     scatter: [
       { kind: 'basalt', n: 30, s: [0.8, 1.5], r: 0.95, gap: 3.4, off: 2.6 }, { kind: 'basalt', n: 34, s: [1.3, 2.4], r: 0.95, gap: 3.4, off: 3, edge: true }, { kind: 'spike', n: 26, s: [0.7, 1.5], r: 0.45, gap: 2.4, off: 2 },

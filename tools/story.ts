@@ -23,7 +23,7 @@ await ctx.addInitScript('globalThis.__name = (f) => f');
 const first = questOf(hero, from).rivals[0].stage;
 await ctx.addInitScript(([hero, first, q]) => {
   localStorage.setItem('wc.settings', JSON.stringify({ quality: q, mute: true }));
-  if (first && !localStorage.getItem('wc.story')) localStorage.setItem('wc.story', JSON.stringify({ last: hero, level: 'biasa', heroes: { [hero as string]: { stage: first, begun: true, shards: 0 } } }));
+  if (first && !localStorage.getItem('wc.story')) localStorage.setItem('wc.story', JSON.stringify({ v: 3, last: hero, level: 'biasa', heroes: { [hero as string]: { stage: first, begun: true, shards: 0 } } }));
 }, [hero, first, touch ? 'low' : 'medium']);
 await ctx.route('**/api/**', (r) => r.abort());
 const p = await ctx.newPage(); p.setDefaultTimeout(45000);
@@ -146,7 +146,7 @@ for (let chapter = from; chapter <= to; chapter++) {
     await button('Lanjut cerita').click();
     const z = await read(after(hero, i), 'klik', st.kind !== 'foe' || i === 1 ? `sesudah${i + 1}` : undefined), s = await saved();
     ok(`Duel ${i + 1}, ${foeName(st)}`, hud === foeName(st) && rules === st.rules.length && s.stage === i + 1 && (boss ? s.shards === 0 : true), `${a + z} kalimat, aturan: ${st.rules.join(', ') || 'tidak ada'}`);
-    if (i === 2) { // tutup dan buka lagi di tengah wilayah
+    if (chapter === from && i === q.rivals[0].stage) { // tutup dan buka lagi di tengah wilayah
       await world.waitFor(); await p.waitForTimeout(400); const mask = (await saved()).shards;
       await p.reload(); await menu.waitFor(); await menu.click(); await button('Lanjutkan').click(); await map.waitFor();
       const n = mask.toString(2).replaceAll('0', '').length;

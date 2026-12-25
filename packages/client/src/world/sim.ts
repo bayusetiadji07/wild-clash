@@ -3,7 +3,7 @@
  * Jurusnya memakai data combat yang sama dengan duel (paket shared), tetapi arahnya bebas dan lawannya bisa beberapa.
  * Tanpa DOM dan tanpa Babylon; berjalan pada 60 tick per detik.
  */
-import { CHARACTERS, DT, GRAVITY, IN, INPUT_BUFFER, MAX_HP, MAX_METER, comboScale, createMatch, defOf, holdAt, isFree, liftAt, moveOf, type Box, type Fighter, type MoveId, type Status } from '@wild-clash/shared';
+import { ARMOR_KEEP, CHARACTERS, CROUCH_TOP, DT, GRAVITY, IN, INPUT_BUFFER, MAX_HP, MAX_METER, PARRY_LEAD, PARRY_STUN, VENOM_EVERY, answers, braced, comboScale, createMatch, crouching, defOf, holdAt, isFree, liftAt, moveOf, parries, poison, type Box, type Fighter, type MoveId, type Status } from '@wild-clash/shared';
 import { EDGE, gapOf, region, type Region, type Spot } from './maps.ts';
 
 export interface Body extends Fighter {
@@ -36,7 +36,8 @@ export interface World {
 export interface WorldInput { x: number; z: number; bits: number }
 export type WorldEvent =
   | { type: 'swing'; who: number; move: MoveId }
-  | { type: 'hit' | 'block'; who: number; to: number; move: MoveId; strong: boolean; x: number; y: number; z: number; yaw: number; damage: number }
+  | { type: 'answer'; who: number }
+  | { type: 'hit' | 'block' | 'armor' | 'parry'; who: number; to: number; move: MoveId; strong: boolean; x: number; y: number; z: number; yaw: number; damage: number }
   | { type: 'jump' | 'land' | 'down' | 'alert' | 'tell' | 'gone' | 'burn' | 'step' | 'seize'; who: number }
   | { type: 'freed' | 'shard' | 'fruit'; at: number }
   | { type: 'fallen' };
@@ -90,7 +91,7 @@ export function revive(w: World) {
   w.hero = body(HERO, old.char, w.region.start, MAX_HP, -1);
   w.hero.meter = old.meter; w.hero.yaw = toward(w.region.start, w.region.hub);
   w.turn = null; w.heat = -999; w.hitstop = 0;
-  for (const b of w.foes) if (alive(b)) { Object.assign(b, { x: b.home.x, z: b.home.z, y: 0, vx: 0, vy: 0, vz: 0, hp: b.maxHp, mood: 'tenang', plan: [], combo: 0 }); set(b, 'idle'); }
+  for (const b of w.foes) if (alive(b)) { Object.assign(b, { x: b.home.x, z: b.home.z, y: 0, vx: 0, vy: 0, vz: 0, hp: b.maxHp, mood: 'tenang', plan: [], combo: 0, venom: 0 }); set(b, 'idle'); }
 }
 
 /* ---------- jurus ---------- */
@@ -109,7 +110,7 @@ function start(w: World, b: Body, id: MoveId, foes: Body[], want: number | null,
   if (best && gapOf(b, best) > 0.25) b.yaw = toward(b, best); else if (want !== null) b.yaw = want;
   const h = m.hits[0].box, near = h.x + h.hx * 0.4;
   set(b, 'attack');
-  b.move = id; b.contact = false; b.struck.clear(); b.buf = null; b.bufT = 0;
+  b.move = id; b.contact = false; b.armor = 0; b.struck.clear(); b.buf = null; b.bufT = 0;
   // Langkah tambahan supaya pukulan sampai, dihitung setelah dorongan bawaan jurusnya dan laju lawan yang sedang terdorong.
   const own = (m.drive ?? []).reduce((a, [p, q, v]) => a + Math.max(0, Math.min(q, m.startup) - p + 1) * v * DT, 0), flee = best ? Math.max(0, best.vx * Math.sin(b.yaw) + best.vz * Math.cos(b.yaw)) * 0.1 : 0;
   b.lunge = best ? Math.max(0, Math.min(hero ? 7 : 3.4, (gapOf(b, best) + flee - near - own) / (m.startup * DT))) : 0;
@@ -124,7 +125,7 @@ function exposed(o: Body): [number, number] | null {
   const m = moveOf(o);
   if (o.invuln > 0 || !alive(o) || ['knockdown', 'getup', 'grabbed'].includes(o.status) || inWindow(m?.invuln, o.t)) return null;
   if (o.status === 'launched') return [o.y + 0.1, o.y + 1.3];
-  return o.y > 0 ? [o.y + 0.3, o.y + 1.8] : [0, o.low || m?.low ? 1.16 : 1.8];
+  return o.y > 0 ? [o.y + 0.3, o.y + 1.8] : [0, crouching(o) ? CROUCH_TOP : 1.8];
 }
 function meets(a: Body, box: Box, o: Body): boolean {
   const span = exposed(o);
@@ -136,7 +137,7 @@ function resolve(w: World, a: Body, foes: Body[], ev: WorldEvent[]) {
   const m = moveOf(a);
   if (!m || m.hold || a.status !== 'attack') return;
   m.hits.forEach((hit, k) => {
-    if (a.t < hit.from || a.t > hit.to) return;
+    if (a.status !== 'attack' || a.t < hit.from || a.t > hit.to) return;
     for (const o of foes) {
       const key = k * 1000 + o.id;
       if (a.struck.has(key) || !meets(a, hit.box, o) || (m.id === 'grab' && (o.y > 0 || (a.struck.size && !a.struck.has(key))))) continue;
@@ -159,8 +160,21 @@ function resolve(w: World, a: Body, foes: Body[], ev: WorldEvent[]) {
         ev.push({ type: 'seize', who: a.id });
         return;
       }
-      const damage = Math.min(o.hp, Math.max(1, Math.round(hit.damage * comboScale(o.combo) * (hero ? 1 : w.force * (a.elite ? 1.25 : 1)))));
-      o.combo++; o.hp -= damage;
+      if (parries(o, m)) {
+        o.t = moveOf(o)!.startup - PARRY_LEAD; o.struck.clear();
+        if (w.turn === a.id) w.turn = null;
+        a.plan = []; set(a, a.y > 0 ? 'launched' : 'hitstun'); a.stun = PARRY_STUN; a.vx = a.vz = 0; if (a.y > 0) a.vy = 2.4;
+        ev.push({ type: 'parry', who: a.id, to: o.id, move: m.id, strong: false, x: px, y: a.y + hit.box.y, z: pz, yaw: a.yaw, damage: 0 });
+        return;
+      }
+      const full = Math.max(1, Math.round(hit.damage * comboScale(o.combo) * (hero ? 1 : w.force * (a.elite ? 1.25 : 1)))), damage = Math.min(o.hp, full);
+      if (braced(o, m, full)) {
+        const kept = Math.round(full * ARMOR_KEEP);
+        o.armor++; o.hp -= kept; if (hero) rouse(w, o, ev);
+        ev.push({ type: 'armor', who: a.id, to: o.id, move: m.id, strong: false, x: px, y: a.y + hit.box.y, z: pz, yaw: a.yaw, damage: kept });
+        continue;
+      }
+      poison(o, hit, comboScale(o.combo)); o.combo++; o.hp -= damage;
       if (hero && !m.meterCost) a.meter = Math.min(MAX_METER, a.meter + Math.round(damage * 0.16));
       if (!hero) o.meter = Math.min(MAX_METER, o.meter + Math.round(damage * 0.12));
       if (hero) { rouse(w, o, ev); if (w.turn === o.id) w.turn = null; o.plan = []; }
@@ -184,7 +198,7 @@ function carry(w: World, all: Body[], ev: WorldEvent[]) {
     for (const [n, hit] of m.hits.entries()) {
       if (a.t !== hit.from) continue;
       const damage = Math.min(n === m.hits.length - 1 ? o.hp : o.hp - 1, Math.round(hit.damage * (hero ? 1 : w.force * (a.elite ? 1.25 : 1))));
-      o.hp -= damage; w.hitstop = Math.max(w.hitstop, Math.min(6, hit.hitstop)); w.heat = w.tick;
+      o.hp -= damage; poison(o, hit); w.hitstop = Math.max(w.hitstop, Math.min(6, hit.hitstop)); w.heat = w.tick;
       if (hero) a.meter = Math.min(MAX_METER, a.meter + Math.round(damage * 0.16)); else o.meter = Math.min(MAX_METER, o.meter + Math.round(damage * 0.12));
       ev.push({ type: 'hit', who: a.id, to: o.id, move: m.id, strong: !!hit.strong, x: o.x - fx * 0.12, y: Math.max(0.3, p.y + 1), z: o.z - fz * 0.12, yaw: a.yaw, damage });
     }
@@ -221,7 +235,8 @@ function steer(w: World, inp: WorldInput, ev: WorldEvent[]) {
     if (way !== null && speed) b.yaw += spin(way - b.yaw) * 0.22;
     const st: Status = !speed ? 'idle' : push > 0.72 ? 'run' : 'walkF';
     if (b.status !== st) set(b, st);
-  } else if (b.status === 'jump') {
+  } else if (answers(b, b.buf)) { ev.push({ type: 'answer', who: b.id }); start(w, b, b.buf, foes, way, ev); }
+  else if (b.status === 'jump') {
     const id = air(b.buf);
     if (id && !b.airActed) { start(w, b, id, foes, way, ev); return; }
     if (way !== null) { const v = defOf(b).run * 0.9 * push; b.vx += (Math.sin(way) * v - b.vx) * 0.06; b.vz += (Math.cos(way) * v - b.vz) * 0.06; b.yaw += spin(way - b.yaw) * 0.12; }
@@ -371,6 +386,9 @@ export function step(w: World, inp: WorldInput): WorldEvent[] {
   resolve(w, h, near, ev);
   for (const b of near) if (alive(b)) resolve(w, b, [h], ev);
 
+  // Racun menguras perlahan dan tidak pernah menumbangkan.
+  if (w.tick % VENOM_EVERY === 0) for (const b of all) if (b.venom > 0 && alive(b)) { b.venom--; if (b.hp > 1) b.hp--; }
+
   // Bahaya tanah.
   if (alive(h) && h.y <= 0 && w.tick % 12 === 0 && w.region.pools.some((p) => p.kind === 'lava' && gapOf(p, h) < p.r - 0.2)) {
     h.hp -= 12; ev.push({ type: 'burn', who: HERO });
@@ -380,7 +398,7 @@ export function step(w: World, inp: WorldInput): WorldEvent[] {
     if (s.state === 'dijaga' && !w.foes.some((b) => b.camp === i && alive(b))) { s.state = 'bebas'; ev.push({ type: 'freed', at: i }); }
     else if (s.state === 'bebas' && alive(h) && gapOf(s, h) < REACH_PICK) { s.state = 'diambil'; h.hp = Math.min(MAX_HP, h.hp + 200); ev.push({ type: 'shard', at: i }); }
   });
-  w.fruits.forEach((s, i) => { if (!s.taken && alive(h) && h.hp < MAX_HP && gapOf(s, h) < REACH_PICK) { s.taken = true; h.hp = Math.min(MAX_HP, h.hp + 300); ev.push({ type: 'fruit', at: i }); } });
+  w.fruits.forEach((s, i) => { if (!s.taken && alive(h) && h.hp < MAX_HP && gapOf(s, h) < REACH_PICK) { s.taken = true; h.venom = 0; h.hp = Math.min(MAX_HP, h.hp + 300); ev.push({ type: 'fruit', at: i }); } });
   return ev;
 }
 export const nameOf = (b: Body) => `Bayangan ${CHARACTERS[b.char].name}`;

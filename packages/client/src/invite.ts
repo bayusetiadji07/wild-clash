@@ -1,21 +1,16 @@
-/** Undangan VS Lokal: tautan yang dibuka perangkat lain, dan gambar QR-nya. */
+/** Undangan bertanding: tautan yang dibuka perangkat lain, dan gambar QR-nya. */
 import { encode } from 'uqr';
 
 /** Alamat yang sedang dipakai halaman ini sudah terbukti bisa dibuka, jadi didahulukan. */
 export const bestFirst = (urls: string[], here: string) => [...urls].sort((a, b) => Number(new URL(b).hostname === here) - Number(new URL(a).hostname === here));
 export const inviteUrl = (base: string, room?: string) => `${base}/?${room ? `room=${room}` : 'vs'}`;
-/** Membaca tautan undangan; null bila halaman dibuka biasa. */
-export function invited(search: string): { room: string | null } | null {
-  const q = new URLSearchParams(search), room = q.get('room')?.toUpperCase() ?? '';
-  return /^[A-Z0-9]{5}$/.test(room) ? { room } : q.has('vs') || q.has('room') ? { room: null } : null;
-}
-/** Alamat komputer tuan rumah yang diketik pemain. Hanya alamat jaringan sendiri yang diterima; lainnya null. */
-export function hostUrl(typed: string): string | null {
-  const m = /^(?:https?:\/\/)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::(\d{2,5}))?(?:\/.*)?$/i.exec(typed.trim().replace(/,/g, '.'));
-  if (!m) return null;
-  const [a, b, c, d] = m.slice(1, 5).map(Number), port = Number(m[5] ?? 2567);
-  const near = a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
-  return near && [b, c, d].every((n) => n <= 255) && port <= 65535 ? inviteUrl(`http://${a}.${b}.${c}.${d}:${port}`) : null;
+/** Undangan HP lawan HP. */
+export const phoneUrl = (origin: string, code: string) => `${origin}/?hp=${code}`;
+/** Membaca tautan undangan; null bila halaman dibuka biasa. `phone`: room dijalankan HP, bukan server. */
+export function invited(search: string): { room: string | null; phone?: true } | null {
+  const q = new URLSearchParams(search), code = /^[A-Z0-9]{5}$/, hp = q.get('hp')?.toUpperCase(), room = q.get('room')?.toUpperCase() ?? '';
+  if (hp !== undefined) return { room: code.test(hp) ? hp : null, phone: true };
+  return code.test(room) ? { room } : q.has('vs') || q.has('room') ? { room: null } : null;
 }
 /** Jalur SVG, satu satuan per kotak. Tepi kosong empat kotak dibutuhkan kamera. */
 export function qr(text: string): { size: number; d: string } {

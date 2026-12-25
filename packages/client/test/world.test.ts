@@ -80,9 +80,17 @@ describe('bertarung di dunia', () => {
       if (w.hero.move !== 'throw' || w.hero.t > m.hold!.land) continue;
       hurt = Math.max(hurt, MAX_HP - w.hero.hp); far = Math.max(far, gapOf(w.hero, foe)); front = (foe.x - w.hero.x) * Math.sin(w.hero.yaw) + (foe.z - w.hero.z) * Math.cos(w.hero.yaw);
     }
-    expect(foe.hp).toBe(5000 - m.hits.reduce((a, h) => a + h.damage, 0));
+    const drained = (m.hits.find((h) => h.venom)?.venom ?? 0) - foe.venom; // racun mulai bekerja sebelum bantingannya selesai
+    expect(foe.hp).toBe(5000 - m.hits.reduce((a, h) => a + h.damage, 0) - drained);
     expect(['knockdown', 'getup']).toContain(foe.status); expect(foe.y).toBe(0); expect(w.hero.y).toBe(0); expect(w.hero.grip).toBe(-1);
-    expect(hurt).toBe(0); expect(far).toBeLessThan(5); expect(Math.sign(front)).toBe(id === 'kitsune' ? -1 : 1);
+    expect(hurt).toBe(0); expect(far).toBeLessThan(5); expect(Math.sign(front)).toBe(['kitsune', 'mao'].includes(id) ? -1 : 1);
+  });
+  it('Mao menepis bayangan yang memukul, lalu balasannya mengenai', () => {
+    const w = duel('mao', 1), foe = w.foes[0], set = CHARACTERS.mao.moves.special; w.hero.meter = 100; w.force = 1;
+    step(w, { ...still, bits: IN.SPECIAL }); for (let i = 0; i < 3; i++) step(w, still);
+    Object.assign(foe, { status: 'attack', move: 'light', t: CHARACTERS[foe.char].moves.light.startup - 2, yaw: w.hero.yaw + Math.PI, contact: false }); foe.struck.clear();
+    const ev = run(w, 40, () => still);
+    expect(ev.filter((e) => e.type === 'parry')).toHaveLength(1); expect(w.hero.hp).toBe(MAX_HP); expect(foe.hp).toBe(5000 - set.hits[0].damage);
   });
   it('bayangan yang nyawanya habis saat dibanting jatuh lalu menghilang', () => {
     const w = duel('krok'); w.foes[0].hp = 60;
@@ -163,7 +171,7 @@ describe('tujuan', () => {
     }
   });
   it('simpanan lama tanpa pecahan tetap terbaca, isi yang rusak diabaikan', () => {
-    expect(parseSave('{"last":"nox","heroes":{"nox":{"stage":4,"begun":true}}}').heroes.nox).toEqual({ stage: 4, begun: true, shards: 0 });
+    expect(parseSave('{"v":3,"last":"nox","heroes":{"nox":{"stage":4,"begun":true}}}').heroes.nox).toEqual({ stage: 4, begun: true, shards: 0 });
     for (const [v, want] of [[5, 5], [8, 0], [-1, 0], ['x', 0], [1.5, 0]]) expect(parseSave(JSON.stringify({ heroes: { nox: { stage: 1, shards: v } } })).heroes.nox.shards).toBe(want);
     expect(parseSave(JSON.stringify({ heroes: { nox: { stage: 99 } } })).heroes.nox.stage).toBe(STAGES);
   });

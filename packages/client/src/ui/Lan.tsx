@@ -1,14 +1,11 @@
-import { ARENAS, CHARACTERS } from '@wild-clash/shared';
+import { ARENAS, CHARACTERS, NAME_MAX, NAME_MIN } from '@wild-clash/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { actions, useApp } from '../app.ts';
-import { bestFirst, copyText, hostUrl, inviteUrl, qr } from '../invite.ts';
-import { ONLINE } from '../net.ts';
+import { bestFirst, copyText, inviteUrl, phoneUrl, qr } from '../invite.ts';
 import { Btn, Head } from './App.tsx';
 
 /** VS Lokal: satu komputer menjadi tuan rumah, semua perangkat di jaringan yang sama melihat room yang sama. */
-export const LanScreen = () => (ONLINE ? <Rooms /> : <Door />);
-
-function Rooms() {
+export function LanScreen() {
   const { lan, lanError, busy } = useApp();
   useEffect(() => { void actions.findLan(); const t = setInterval(actions.findLan, 2000); return () => clearInterval(t); }, []);
   return (
@@ -26,56 +23,61 @@ function Rooms() {
   );
 }
 
-const LAST = 'wc.host';
-/** Versi tanpa server: match lokal berjalan di komputer tuan rumah, jadi layar ini mengantar pemain ke alamatnya. */
-function Door() {
-  const [at, setAt] = useState(() => { try { return localStorage.getItem(LAST) ?? ''; } catch { return ''; } }), [bad, setBad] = useState(false);
-  const open = () => {
-    const url = hostUrl(at);
-    if (!url) { setBad(true); return; }
-    try { localStorage.setItem(LAST, at.trim()); } catch { /* tidak tersimpan pun tetap bisa dibuka */ }
-    location.assign(url);
-  };
+/** HP lawan HP: salah satu HP menjadi tempat bertanding. Tidak ada komputer maupun server game. */
+export function PhoneScreen() {
+  const { busy } = useApp(), [code, setCode] = useState('');
   return (
     <main className="panel lan">
-      <Head title="VS Lokal" onBack={() => actions.go('menu')} />
+      <Head title="HP vs HP" onBack={() => actions.go('menu')} />
       <section>
-        <h2>Butuh satu komputer</h2>
-        <p>Match lokal dijalankan oleh komputer. HP cukup membuka alamatnya, tanpa memasang apa pun.</p>
-        <ol className="steps">
-          <li>Di komputer, klik dua kali MAIN-LOKAL.cmd di folder game.</li>
-          <li>Sambungkan semua HP ke Wi-Fi atau hotspot yang sama.</li>
-          <li>Scan kode QR di layar komputer, atau ketik alamatnya di sini.</li>
-        </ol>
+        <h2>Buat room</h2>
+        <p>Lawanmu scan QR di layarmu, atau mengetik kodenya di HP-nya.</p>
+        <Btn kind="go" disabled={busy} onClick={actions.hostPhone}>Buat room</Btn>
+        <h2>Gabung</h2>
+        <form className="row" onSubmit={(e) => { e.preventDefault(); void actions.joinPhone(code); }}>
+          <input className="code" aria-label="Kode room" placeholder="KODE" autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={5} value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
+          <Btn type="submit" kind="go" disabled={busy || code.length !== 5}>Gabung</Btn>
+        </form>
+        {busy && <p role="status">Menyambungkan…</p>}
       </section>
       <section>
-        <h2>Alamat komputer</h2>
-        <form className="row" onSubmit={(e) => { e.preventDefault(); open(); }}>
-          <input className="host" aria-label="Alamat komputer" inputMode="decimal" autoComplete="off" value={at} onChange={(e) => { setAt(e.target.value); setBad(false); }} />
-          <Btn type="submit" kind="go">Buka</Btn>
-        </form>
-        <p className={bad ? 'bad' : ''} role={bad ? 'alert' : undefined}>{bad ? 'Alamat itu bukan alamat komputer di jaringan ini.' : 'Tertulis di layar VS Lokal di komputer.'} Bentuknya seperti 192.168.1.5.</p>
+        <h2>Namamu</h2>
+        <MyName />
+        <h2>Supaya tersambung</h2>
+        <p>Pakai Wi-Fi yang sama, atau nyalakan hotspot di satu HP lalu sambungkan HP lainnya. Internet hanya dipakai untuk mencocokkan kode.</p>
       </section>
     </main>
   );
 }
+function MyName() {
+  const { me } = useApp(), [name, setName] = useState(me.name), [err, setErr] = useState<string | null>(null);
+  return <>
+    <form className="row" onSubmit={(e) => { e.preventDefault(); setErr(actions.nameMe(name)); }}>
+      <input aria-label="Nama tampilan" value={name} minLength={NAME_MIN} maxLength={NAME_MAX} onChange={(e) => { setName(e.target.value); setErr(null); }} />
+      <Btn type="submit" disabled={name.trim() === me.name}>Simpan</Btn>
+    </form>
+    {err && <p className="bad" role="alert">{err}</p>}
+  </>;
+}
 
-/** Tanpa `room` tautannya membuka VS Lokal; dengan `room` langsung masuk ke room itu. */
-export function Invite({ room }: { room?: string }) {
+/** Tanpa `room` tautannya membuka VS Lokal; dengan `room` langsung masuk ke room itu. `phone`: room di HP ini, bukan di komputer. */
+export function Invite({ room, phone }: { room?: string; phone?: boolean }) {
   const { lan } = useApp(), [copied, setCopied] = useState<boolean | null>(null);
-  const urls = bestFirst(lan?.urls ?? [], location.hostname), link = urls.length ? inviteUrl(urls[0], room) : '';
+  const urls = bestFirst(lan?.urls ?? [], location.hostname), link = phone ? phoneUrl(location.origin, room!) : urls.length ? inviteUrl(urls[0], room) : '';
   const code = useMemo(() => link && qr(link), [link]);
   if (!code) return <section className="invite"><p className="bad">Komputer tuan rumah belum tersambung ke Wi-Fi atau hotspot, jadi perangkat lain belum bisa bergabung.</p></section>;
   const copy = async () => { setCopied(await copyText(link)); setTimeout(() => setCopied(null), 1800); };
+  // Lembar berbagi milik HP langsung menawarkan aplikasi pesan; dibatalkan pemain bukan kesalahan.
+  const send = () => { navigator.share({ title: 'WILD CLASH', text: `Lawan aku di WILD CLASH. Kode room: ${room}`, url: link }).catch(() => {}); };
   return (
     <section className="invite">
       <h2>{room ? 'Ajak lawan ke room ini' : 'Ajak perangkat lain'}</h2>
       <svg viewBox={`0 0 ${code.size} ${code.size}`} role="img" aria-label={`Kode QR untuk ${link}`} data-link={link} shapeRendering="crispEdges"><rect width={code.size} height={code.size} fill="#fff" /><path d={code.d} fill="#000" /></svg>
       <div>
-        <p>{room ? 'Scan dengan kamera HP di Wi-Fi yang sama.' : 'Scan dengan kamera HP di Wi-Fi yang sama, atau buka alamat di bawah lewat browser.'}</p>
-        <Btn onClick={copy}>{copied === null ? 'Salin tautan' : copied ? 'Tersalin' : 'Gagal menyalin'}</Btn>
+        <p>{phone ? 'Scan dengan kamera HP lawan, atau ketik kode di menu HP vs HP.' : room ? 'Scan dengan kamera HP di Wi-Fi yang sama.' : 'Scan dengan kamera HP di Wi-Fi yang sama, atau buka alamat di bawah lewat browser.'}</p>
+        {phone && 'share' in navigator ? <Btn onClick={send}>Bagikan</Btn> : <Btn onClick={copy}>{copied === null ? 'Salin tautan' : copied ? 'Tersalin' : 'Gagal menyalin'}</Btn>}
       </div>
-      <b className="addr">{urls[0]}</b>
+      {!phone && <b className="addr">{urls[0]}</b>}
       {!room && <p className="help">{urls.length > 1 && <>Alamat lain komputer ini: {urls.slice(1).join(', ')}. </>}Tidak mau terbuka? Beberapa Wi-Fi umum memblokir sambungan antarperangkat. Nyalakan hotspot di HP, lalu sambungkan semua perangkat ke sana.</p>}
     </section>
   );

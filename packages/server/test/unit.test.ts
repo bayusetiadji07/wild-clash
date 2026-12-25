@@ -1,7 +1,6 @@
-import { IN, INPUT_MASK, MAX_HP, INTRO_TICKS, unpackMatch } from '@wild-clash/shared';
+import { IN, INPUT_MASK, MAX_HP, INTRO_TICKS, MatchRunner, checkName, unpackMatch } from '@wild-clash/shared';
 import { describe, expect, it } from 'vitest';
-import { RateLimit, checkName, newGuest, sign, verify } from '../src/guest.ts';
-import { MatchRunner } from '../src/runner.ts';
+import { RateLimit, newGuest, sign, verify } from '../src/guest.ts';
 
 describe('guest', () => {
   it('token asli diterima, token yang diubah / kedaluwarsa / sampah ditolak', () => {

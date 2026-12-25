@@ -52,6 +52,8 @@ export class Vfx {
   private dust: ParticleSystem;
   private quads: Quad[] = [];
   private next = 0;
+  private jets: ParticleSystem[] = [];
+  private drips: ParticleSystem[] = [];
   private trails: { ps: ParticleSystem; node: TransformNode | null }[] = [];
 
   /**
@@ -132,6 +134,17 @@ export class Vfx {
       ps.start();
       this.trails.push({ ps, node: null });
     }
+    // Dibuat di awal, bukan saat pertama dipakai: shader yang baru dirakit akan melewatkan semburan yang hanya beberapa tick.
+    for (let i = 0; i < 2; i++) {
+      const p = new ParticleSystem(`spit${i}`, 160, scene), d = new ParticleSystem(`venom${i}`, 40, scene);
+      for (const s of [p, d]) { s.particleTexture = this.soft; s.blendMode = ParticleSystem.BLENDMODE_STANDARD; s.emitter = new Vector3(); s.updateSpeed = 1 / 60; s.emitRate = 0; }
+      p.billboardMode = ParticleSystem.BILLBOARDMODE_STRETCHED; p.minSize = 0.09; p.maxSize = 0.24; p.minScaleY = 1; p.maxScaleY = 2.6; p.minLifeTime = 0.16; p.maxLifeTime = 0.36; p.minEmitPower = 4; p.maxEmitPower = 7.5; p.gravity = new Vector3(0, -6, 0);
+      p.minEmitBox = new Vector3(-0.03, -0.03, -0.03); p.maxEmitBox = new Vector3(0.03, 0.03, 0.03);
+      d.color1 = c4('#d8ff4a', 0.9); d.color2 = c4('#7ccf1e', 0.85); d.colorDead = c4('#3f9a1e', 0);
+      d.minSize = 0.1; d.maxSize = 0.24; d.minLifeTime = 0.5; d.maxLifeTime = 1; d.minEmitPower = 0.2; d.maxEmitPower = 0.7; d.gravity = new Vector3(0, 0.8, 0);
+      d.minEmitBox = new Vector3(-0.3, -0.6, 0.1); d.maxEmitBox = new Vector3(0.3, 0.4, 0.5); d.direction1 = new Vector3(-0.3, 0.2, 0); d.direction2 = new Vector3(0.3, 1, 0.2);
+      p.start(); d.start(); this.jets.push(p); this.drips.push(d);
+    }
   }
 
   private makeDust() {
@@ -172,6 +185,37 @@ export class Vfx {
   block(x: number, y: number) {
     this.quad(this.ring, x, y, '#bfe6ff', 0.25, 1.25, 0.2);
     this.quad(this.soft, x, y, '#6fb7ff', 0.5, 0.8, 0.12);
+  }
+  /** Pukulan yang ditahan badan: cincin padat dan serpih kulit, tanpa bintang pukulan supaya tidak tertukar dengan kena. */
+  armor(x: number, y: number, char: string) {
+    const [hot, deep] = LOOKS[char].aura;
+    this.quad(this.ring, x, y, hot, 0.9, 1.7, 0.24); this.quad(this.ring, x, y, deep, 0.5, 1.3, 0.3); this.quad(this.soft, x, y, deep, 0.9, 0.5, 0.2);
+    const p = this.sparks[this.next % this.sparks.length]; p.emitter = this.at(x, y, 0.35);
+    p.color1 = c4('#fff3e0'); p.color2 = c4(hot); p.colorDead = c4(deep, 0); p.direction1 = this.dir(-1.4, -0.6, -0.3); p.direction2 = this.dir(1.4, 1.2, 0.8); p.minEmitPower = 2; p.maxEmitPower = 5; p.manualEmitCount = 22;
+  }
+  /** Tangkisan: dua sabit terang berputar menepis pukulan ke samping, lalu kilat tipis di telapaknya. */
+  parry(x: number, y: number, char: string) {
+    const [hot, deep] = LOOKS[char].aura;
+    this.quad(this.star, x, y, '#ffffff', 0.35, 1.5, 0.16); this.quad(this.ring, x, y, '#fffbe0', 0.3, 1.9, 0.26); this.quad(this.ring, x, y, hot, 1.5, 0.6, 0.3); this.quad(this.soft, x, y, deep, 1.3, 0.4, 0.24);
+    const p = this.sparks[this.next % this.sparks.length]; p.emitter = this.at(x, y, 0.35);
+    p.color1 = c4('#ffffff'); p.color2 = c4(hot); p.colorDead = c4(deep, 0); p.direction1 = this.dir(-0.5, 0.4, -0.5); p.direction2 = this.dir(0.5, 1.8, 0.9); p.minEmitPower = 3; p.maxEmitPower = 7; p.manualEmitCount = 34;
+  }
+  /** Semburan cairan dari mulut ke depan; `mouth` null menghentikannya. */
+  spit(slot: number, mouth: TransformNode | null, facing: number, char: string) {
+    const p = this.jets[slot];
+    if (!mouth) { p.emitRate = 0; return; }
+    const [hot, deep] = LOOKS[char].aura;
+    p.color1 = c4(hot, 0.95); p.color2 = c4('#a8e02a', 0.9); p.colorDead = c4(deep, 0);
+    p.direction1 = this.dir(facing, -0.12, -0.16); p.direction2 = this.dir(facing, 0.3, 0.16);
+    (p.emitter as Vector3).copyFrom(mouth.getAbsolutePosition()); p.emitRate = 1100;
+  }
+  /** Hentikan semburan dan racun kedua petarung. */
+  cure() { for (let i = 0; i < 2; i++) { this.spit(i, null, 1, ''); this.venom(i, null); } }
+  /** Racun yang masih bekerja: tetes dan uap hijau dari badan korban. `body` null menghentikannya. */
+  venom(slot: number, body: TransformNode | null) {
+    const p = this.drips[slot];
+    if (!body) { p.emitRate = 0; return; }
+    (p.emitter as Vector3).copyFrom(body.getAbsolutePosition()); p.emitRate = 40;
   }
   /** Aba-aba serangan bayangan: lingkaran merah yang menyempit ke badannya. */
   warn(x: number, y: number) { this.quad(this.ring, x, y, '#ff4a30', 2.1, 0.5, 0.36); this.quad(this.star, x, y + 0.75, '#ff7a50', 0.1, 0.7, 0.3); }

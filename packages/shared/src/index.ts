@@ -5,3 +5,6 @@ export * from './sim.ts';
 export * from './pack.ts';
 export * from './ai.ts';
 export * from './protocol.ts';
+export * from './names.ts';
+export * from './runner.ts';
+export * from './duel.ts';

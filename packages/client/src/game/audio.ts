@@ -3,16 +3,16 @@ import { CHARACTER_IDS } from '@wild-clash/shared';
  * Efek pertarungan memakai rekaman yang dibuat khusus untuk game ini (lihat tools/sfx.ts), musik disintesis di browser.
  * Selama rekaman belum termuat atau gagal dimuat, efek yang sama disintesis, jadi pertarungan tidak pernah bisu.
  */
-export type Sfx = 'light' | 'heavy' | 'rise' | 'sweep' | 'grab' | 'block' | 'special' | 'ultimate' | 'swing' | 'swingBig' | 'land' | 'down' | 'ui' | 'back' | 'fight' | 'round' | 'ko' | 'victory' | 'tick' | 'quake' | 'gust' | 'snap' | 'roar' | 'bell' | 'alert' | 'tell' | 'vanish' | 'burn' | 'freed' | 'shard' | 'fruit' | 'gate';
+export type Sfx = 'light' | 'heavy' | 'rise' | 'sweep' | 'grab' | 'block' | 'special' | 'ultimate' | 'swing' | 'swingBig' | 'land' | 'down' | 'ui' | 'back' | 'fight' | 'round' | 'ko' | 'victory' | 'tick' | 'quake' | 'gust' | 'snap' | 'roar' | 'bell' | 'alert' | 'tell' | 'vanish' | 'burn' | 'freed' | 'shard' | 'fruit' | 'gate' | 'spit' | 'armor' | 'parry' | 'mace' | 'roll';
 
 /** Banyaknya variasi per efek di /assets/sfx/<efek>.<n>.mp3; dipilih acak supaya pukulan beruntun tidak terdengar sama. */
-const TAKES: Partial<Record<Sfx, number>> = { light: 3, heavy: 3, rise: 3, sweep: 2, grab: 2, swing: 3, swingBig: 3, block: 3, down: 2, land: 2, quake: 2, gust: 2, snap: 2, ko: 1, fight: 1, round: 1, bell: 1, special: 2, roar: 1, alert: 2, tell: 2, vanish: 2, burn: 2, freed: 1, shard: 1, fruit: 2, gate: 1 };
+const TAKES: Partial<Record<Sfx, number>> = { light: 3, heavy: 3, rise: 3, sweep: 2, grab: 2, swing: 3, swingBig: 3, block: 3, down: 2, land: 2, quake: 2, gust: 2, snap: 2, ko: 1, fight: 1, round: 1, bell: 1, special: 2, roar: 1, alert: 2, tell: 2, vanish: 2, burn: 2, freed: 1, shard: 1, fruit: 2, gate: 1, spit: 2, armor: 2, parry: 2, mace: 2, roll: 2 };
 /** Panjang putaran suasana (detik), sama dengan LOOP di tools/sfx.ts. */
 const AMB_LOOP = 13.4;
 /** Bunyi langkah dan suasana tiap wilayah jelajah; dimuat saat wilayahnya dibuka. */
 const STEPS = 3, GROUND: Record<string, string> = { 'jungle-temple': 'grass', 'neon-city': 'wet', 'frozen-mountain': 'snow', 'lava-kingdom': 'ash' };
 /** Pengganti sintesis untuk efek yang hanya ada sebagai rekaman. */
-const PLAIN: Partial<Record<Sfx, Sfx>> = { rise: 'heavy', sweep: 'light', grab: 'swing', swingBig: 'swing', down: 'land', alert: 'round', tell: 'tick', vanish: 'gust', burn: 'block', freed: 'fight', shard: 'fight', fruit: 'ui', gate: 'quake' };
+const PLAIN: Partial<Record<Sfx, Sfx>> = { rise: 'heavy', sweep: 'light', grab: 'swing', swingBig: 'swing', down: 'land', alert: 'round', tell: 'tick', vanish: 'gust', burn: 'block', freed: 'fight', shard: 'fight', fruit: 'ui', gate: 'quake', spit: 'gust', armor: 'block', parry: 'block', mace: 'quake', roll: 'gust' };
 
 /** Musik per arena: pola yang sama dengan tempo, tangga nada, dan warna bunyi sendiri. */
 interface Theme { bpm: number; roots: number[]; bass: number[]; kick: number[]; tune: number[]; lead: OscillatorType; pitch: number; anvil: boolean; wind?: boolean }

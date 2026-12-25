@@ -8,7 +8,7 @@ const run = (s: MatchState, rules: Rule[], ticks: number, keys: [number, number]
 
 describe.each(CHARACTER_IDS)('cerita %s', (hero) => {
   const all = stagesOf(hero);
-  it('sembilan babak: tujuh petarung lain sekali, bayangan di rumah sendiri, lalu bos', () => {
+  it('semua petarung lain ditemui sekali, bayangan di rumah sendiri, lalu bos', () => {
     expect(all).toHaveLength(STAGES);
     expect(all.filter((s) => s.kind === 'foe').map((s) => s.foe).sort()).toEqual(CHARACTER_IDS.filter((c) => c !== hero).sort());
     expect(all.filter((s) => s.kind === 'shadow')).toHaveLength(1);
@@ -26,7 +26,7 @@ describe.each(CHARACTER_IDS)('cerita %s', (hero) => {
   });
   it('lonceng berbunyi di akhir tiga babak pertama dan di penutup', () => {
     const rings = all.map((_, i) => after(hero, i).some((l) => l.bell));
-    expect(rings).toEqual([false, true, false, true, false, true, false, false, false]);
+    expect(rings).toEqual(all.map((_, i) => i % 4 === 3 && i < 12));
     expect(epilogue(hero)[0].bell).toBe(true);
   });
 });
@@ -75,8 +75,26 @@ describe('kemajuan tersimpan', () => {
     }
   });
   it('kemajuan yang sah dibaca kembali dan dibatasi', () => {
-    const s = parseSave('{"last":"krok","level":"berat","heroes":{"krok":{"stage":4},"nox":{"stage":99},"aeris":{"stage":-3,"begun":true}}}');
+    const s = parseSave('{"v":3,"last":"krok","level":"berat","heroes":{"krok":{"stage":4},"nox":{"stage":99},"aeris":{"stage":-3,"begun":true}}}');
     expect([s.last, s.level, s.heroes.krok, s.heroes.nox.stage, s.heroes.aeris]).toEqual(['krok', 'berat', { stage: 4, begun: true, shards: 0 }, STAGES, { stage: 0, begun: true, shards: 0 }]);
     expect(parseSave(JSON.stringify(s))).toEqual(s);
+  });
+  it('kemajuan dari versi delapan petarung pindah ke babak yang sama, dan petarung baru mulai dari awal', () => {
+    const was = ['ragnar', 'krok', 'kitsune', 'nox', 'fenrir', 'pandu', 'aeris', 'brutus'], all = stagesOf('nox');
+    for (let old = 2; old < 8; old++) expect(all[parseSave(JSON.stringify({ heroes: { nox: { stage: old } } })).heroes.nox.stage].foe, `${old}`).toBe(({ 2: 'nox', 3: 'kitsune', 5: 'mao', 7: 'komo' } as Record<number, string>)[old] ?? was[old]);
+    const to = (stage: number) => parseSave(JSON.stringify({ last: 'nox', heroes: { nox: { stage } } })).heroes;
+    expect([0, 1, 8, 9].map((n) => to(n).nox.stage)).toEqual([0, 1, STAGES - 1, STAGES]); expect(to(9).komo).toEqual({ stage: 0, begun: false, shards: 0 });
+  });
+  it('kemajuan dari versi dua belas petarung tidak kehilangan kemenangan, dan lawan baru tetap ditemui', () => {
+    const chapters = [['ragnar', 'badra', 'krok'], ['kitsune', 'king', 'nox'], ['fenrir', 'mao', 'pandu'], ['aeris', 'komo', 'brutus']];
+    for (const hero of chapters.flat()) {
+      const was = [...chapters.flatMap((c) => (c.includes(hero) ? [hero, ...c.filter((x) => x !== hero)] : c)), hero], all = stagesOf(hero);
+      const to = (stage: number) => parseSave(JSON.stringify({ v: 2, last: hero, heroes: { [hero]: { stage, begun: true, shards: 5 } } })).heroes[hero];
+      was.forEach((foe, stage) => {
+        const now = to(stage).stage, met = all.slice(0, now).map((s) => s.foe);
+        expect(met, `${hero} babak ${stage}`).toEqual(expect.arrayContaining(was.slice(0, stage))); expect([foe, 'sisik', 'cili', 'kasu'], `${hero} babak ${stage}`).toContain(all[now].foe);
+      });
+      expect([to(0), to(13).stage, to(99).stage]).toEqual([{ stage: 0, begun: true, shards: 5 }, STAGES, STAGES]);
+    }
   });
 });

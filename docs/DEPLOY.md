@@ -1,16 +1,20 @@
 # Deployment
 
-- **Versi tanpa online** (Petualangan dan Training) dipasang di Vercel: https://wild-clash-beta.vercel.app. Terakhir dipasang 25 Desember 2026, dari kode yang sama dengan commit hari itu.
+- **Versi HP** (Petualangan, Training, dan HP vs HP) dipasang di Vercel: https://wild-clash-beta.vercel.app. Terakhir dipasang 25 Desember 2026, dengan lima belas petarung. Kodenya sama dengan cabang `main` di GitHub.
 - **Server game online** belum di-deploy ke mana pun. Panduannya di bawah baru dicoba di komputer lokal.
 
-## Versi tanpa online di Vercel
-Halaman statis tanpa server. Quick Match, Private Room, dan Profil dinonaktifkan dan diberi keterangan. Match VS Lokal tidak bisa berjalan di sana; menunya mengantar pemain ke alamat komputer tuan rumah.
+## Versi HP di Vercel
+Halaman statis, ditambah satu fungsi kecil di `/api/meet`: titik temu untuk HP vs HP. Quick Match, Private Room, dan Profil dinonaktifkan dan diberi keterangan.
+
+Titik temu menyimpan undangan di Runtime Cache Vercel, paling lama satu jam. Tidak ada data pertandingan yang lewat sana. Runtime Cache sesekali terlambat lalu menjawab seolah titipannya tidak ada; pada pemasangan pertama, sekitar 1 dari 10 pencarian kode gagal karena ini. `steady` di `packages/server/src/meet.ts` mengatasinya dengan mencari ulang dan memeriksa bahwa tiap titipan benar-benar tersimpan.
 ```
 npm run build:training
 npx tsx tools/training.ts
 cd .data/training
 vercel deploy --prebuilt --prod
 ```
+Sesudah memasang, uji situsnya: `npx tsx tools/training.ts https://wild-clash-beta.vercel.app`. Bagian terakhirnya mempertemukan dua HP lewat titik temu yang asli.
+
 Proyek Vercel-nya bernama `wild-clash`. Folder `.data/training` tidak ikut ke GitHub, jadi di komputer lain jalankan dulu `vercel link --project wild-clash` di folder itu. Proyek ini tidak tersambung ke GitHub: push tidak mengubah situsnya.
 
 # Server game online

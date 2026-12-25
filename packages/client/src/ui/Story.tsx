@@ -20,7 +20,7 @@ function Heroes() {
       <Head title="Petualangan" onBack={() => actions.go('menu')} />
       <SpinPad />
       <section className="side">
-        <p>Empat lonceng purba bungkam, dan bayangan lepas dari pemiliknya. Pilih siapa yang mengejarnya. Tiap petarung punya ceritanya sendiri.</p>
+        <p className="lead">Empat lonceng purba bungkam, dan bayangan lepas dari pemiliknya. Pilih siapa yang mengejarnya. Tiap petarung punya ceritanya sendiri.</p>
         <Roster value={id} onPick={story.hero} note={state} />
         <p className="pitch">{TALES[id].pitch}</p>
         <p>Kemajuan tersimpan di browser ini.</p>

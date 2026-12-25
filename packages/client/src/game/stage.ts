@@ -61,7 +61,7 @@ export class Stage {
   private peek = 0;
   private ghosts: (FighterView | null)[] = [null, null];
   private castAt = [0, 0];
-  private quaked = [false, false];
+  private quaked = [-1, -1];
   private gusted = [-1, -1];
   private cued = [-1, -1];
   fighters: (FighterView | null)[] = [null, null];
@@ -169,7 +169,7 @@ export class Stage {
     this.region?.hide(); this.region = null;
     this.camera.fov = 0.62; this.camera.maxZ = 90;
     this.key.position.set(-5, 10, 7); this.key.orthoLeft = -8.5; this.key.orthoRight = 8.5; this.key.orthoTop = 6; this.key.orthoBottom = -6;
-    for (let k = 0; k < 4; k++) this.vfx.trail(k >> 1, k & 1, null, '', 0);
+    this.vfx.cure(); for (let k = 0; k < 4; k++) this.vfx.trail(k >> 1, k & 1, null, '', 0);
     this.vfx.plane(); this.ghosts[0]?.fade(0); this.vfx.vortex(0, 0, 0, 0, 1, 0, false, ''); this.vfx.dragon(0, 0, 0, 1, -1, '');
     this.fighters.forEach((f, i) => { if (f) { f.outer.position.set(i ? 1.1 : -1.1, 0, 0); f.outer.rotation.y = 0; f.outer.scaling.set(i ? -1 : 1, 1, 1); } });
     audio.setIntensity(0);
@@ -262,7 +262,7 @@ export class Stage {
     this.session = null;
     this.view = view;
     for (let i = 0; i < 4; i++) this.vfx.trail(i >> 1, i & 1, null, '', 0);
-    this.vfx.heat(HEAT_X, null);
+    this.vfx.heat(HEAT_X, null); this.vfx.cure();
     if (this.arena) this.arena.gale = 0;
     this.ghosts.forEach((g, i) => { g?.fade(0); this.vfx.vortex(i, 0, 0, 0, 1, 0, false, ''); this.vfx.dragon(i, 0, 0, 1, -1, ''); });
     this.fighters.forEach((f, i) => { if (f) { f.outer.position.set(i ? 1.1 : -1.1, 0, 0); f.outer.scaling.x = i ? -1 : 1; } });
@@ -370,6 +370,7 @@ export class Stage {
       const by = state.f[1 - i], hold = f.status === 'grabbed' ? moveOf(by)?.hold : null;
       v.update(f, f.t + (frozen ? 0 : a - 1), x, y, dt, hurt ? Math.sin(state.hitstop * 2.4) * 0.035 : 0, hold ? { hold, t: by.t + (frozen ? 0 : a - 1) } : null);
       this.flourish(i, f, x, y, dt);
+      this.vfx.venom(i, f.venom > 0 && f.hp > 0 ? v.anim.joint('chest')! : null);
       const m = moveOf(f), nodes = f.move ? LOOKS[f.char].striker[f.move] : [];
       const energy = f.move === 'special' || f.move === 'ultimate';
       const on = m && f.t >= (energy ? 3 : m.startup - 2) && f.t <= m.hits.at(-1)!.to + 2;
@@ -393,12 +394,15 @@ export class Stage {
 
   /** Efek khas petarung yang mengikuti tick jurus, bukan pukulan yang mengenai. */
   private flourish(i: number, f: Fighter, x: number, y: number, dt: number, foeX = this.session?.state.f[1 - i].x ?? x + f.facing * 1.4) {
-    const look = LOOKS[f.char], at = f.move && look.quake?.[f.move], g = this.ghosts[i];
-    if (at && f.t >= at && !this.quaked[i]) {
-      this.quaked[i] = true;
-      const big = f.move === 'ultimate';
-      this.vfx.quake(f.x + f.facing * 0.85, f.char, big); audio.play('quake'); this.shake = Math.max(this.shake, big ? 0.34 : 0.2);
-    } else if (!at || f.t < at - 10) this.quaked[i] = false; // jeda: koreksi jaringan beberapa tick tidak memicu ulang
+    const look = LOOKS[f.char], one = f.move && look.quake?.[f.move], slams = one ? [one] : (f.move && look.quakes?.[f.move]) || [], g = this.ghosts[i];
+    if (!slams.length || f.t < this.quaked[i] - 10) this.quaked[i] = -1; // jeda: koreksi jaringan beberapa tick tidak memicu ulang
+    for (const at of slams) if (f.t >= at && this.quaked[i] < at) {
+      this.quaked[i] = at;
+      const big = f.move === 'ultimate' && at === slams.at(-1);
+      this.vfx.quake(f.x + f.facing * (one ? 0.85 : 0.3), f.char, big); audio.play(look.slam?.includes(f.move!) ? 'mace' : 'quake'); this.shake = Math.max(this.shake, big ? 0.34 : 0.2);
+    }
+    const jet = f.move && look.spit?.[f.move], mouth = jet && f.t >= jet[0] && f.t <= jet[1] ? this.fighters[i]?.anim.joint('jaw') : null;
+    this.vfx.spit(i, mouth ?? null, f.facing, f.char);
     const gusts = f.move && look.gust?.[f.move];
     if (!gusts || f.t < this.gusted[i] - 10) this.gusted[i] = -1;
     if (gusts) for (const [t, way] of gusts) if (f.t >= t && this.gusted[i] < t) {
@@ -443,6 +447,9 @@ export class Stage {
         break;
       }
       case 'block': this.vfx.block(e.x, e.y); audio.play('block'); this.shake = Math.max(this.shake, 0.03); break;
+      case 'armor': this.vfx.armor(e.x, e.y, S.f[1 - e.by].char); audio.play('armor'); this.shake = Math.max(this.shake, 0.06); break;
+      case 'parry': this.vfx.parry(e.x, e.y, S.f[1 - e.by].char); audio.play('parry'); this.shake = Math.max(this.shake, 0.09); break;
+      case 'answer': { const f = S.f[e.by]; this.vfx.parry(f.x + f.facing * 0.3, 1.1, f.char); audio.play('parry'); this.shake = Math.max(this.shake, 0.06); break; }
       case 'swing': {
         const f = S.f[e.by];
         if (e.move === 'special') { audio.play('special', LOOKS[f.char].voice, f.char); this.vfx.charge(f.x, 1.2, f.char); }

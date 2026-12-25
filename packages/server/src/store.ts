@@ -1,12 +1,9 @@
 /** Penyimpanan guest dan hasil match. Statistik selalu dihitung dari match yang tercatat, jadi tidak bisa menyimpang. */
-import type { EndReason, HistoryItem, HistoryPage, Profile, RoomMode } from '@wild-clash/shared';
+import type { DuelRecord, EndReason, HistoryItem, HistoryPage, Profile } from '@wild-clash/shared';
 import type { Db } from './db.ts';
 import { log } from './log.ts';
 
-export interface MatchRecord {
-  id: string; mode: RoomMode; arena: string; reason: EndReason; winner: number; rounds: number[]; startedAt: Date; endedAt: Date;
-  players: { guestId: string; name: string; char: string; dealt: number; bestCombo: number }[];
-}
+export type MatchRecord = DuelRecord;
 
 /** Hanya boleh ditambah di akhir. Versi yang sudah pernah dirilis tidak diubah. */
 const MIGRATIONS = [

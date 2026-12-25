@@ -1,4 +1,4 @@
-:root { color-scheme: dark; --night: #0c1a13; --moss: #1d3a27; --bone: #f6ead0; --dust: #c9bd9c; --ember: #ff6a1a; --sun: #ffc23d; --ice: #46cdf2; --blood: #d3222a; --leaf: #8fd14a; --violet: #c77dff; --rose: #ff4d6d; --jade: #2fd6b0; --cobalt: #6f9bff; --gold: #ffe14d;
+:root { color-scheme: dark; --night: #0c1a13; --moss: #1d3a27; --bone: #f6ead0; --dust: #c9bd9c; --ember: #ff6a1a; --sun: #ffc23d; --ice: #46cdf2; --blood: #d3222a; --leaf: #8fd14a; --violet: #c77dff; --rose: #ff4d6d; --jade: #2fd6b0; --cobalt: #6f9bff; --gold: #ffe14d; --venom: #c4f52a; --clay: #e39b74; --saffron: #ffa24d; --steel: #b4bcff; --bronze: #dcb06a; --pink: #ff7fc4; --azure: #35a8ff;
   --display: 'Bowlby One', Impact, sans-serif; --ui: 'Barlow Condensed', 'Arial Narrow', sans-serif; }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; scrollbar-width: thin; overflow: hidden; background: var(--night); color: var(--bone); font: 500 19px/1.35 var(--ui); -webkit-user-select: none; user-select: none; touch-action: none; }
@@ -69,8 +69,8 @@ kbd { font: 700 .82em/1.3 var(--ui); padding: 0 6px; border: 1px solid rgb(246 2
 .moves kbd { float: right; }
 
 .panel.lan { width: min(900px, 100%); grid-template-columns: 1fr 1.1fr; column-gap: 40px; } .lan .head { grid-column: 1 / -1; }
-.lan section { align-content: start; } .lan section > .btn.go { font-size: 22px; padding-inline: 30px; }
-.steps { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; } .steps li::marker { color: var(--sun); font-weight: 700; } .host { width: 230px; font-size: 24px; }
+.lan section { align-content: start; } .lan .row { flex-wrap: nowrap; } .lan .row input { flex: 0 1 auto; min-width: 0; } .lan section > .btn.go { font-size: 22px; padding-inline: 30px; }
+
 .open { list-style: none; padding: 0; display: grid; gap: 6px; width: 100%; } .open .btn { width: 100%; background: var(--moss); }
 .invite { display: grid; grid-template-columns: auto 1fr; gap: 10px 18px; align-items: start; }
 .invite :is(h2, .addr, .help) { grid-column: 1 / -1; } .invite svg { width: 190px; height: 190px; border-radius: 3px; }
@@ -109,8 +109,9 @@ kbd { font: 700 .82em/1.3 var(--ui); padding: 0 6px; border: 1px solid rgb(246 2
 .side > .btn.go { text-align: center; font-size: 22px; }
 .side > .row:last-child .btn { flex: 1; text-align: center; font-size: 22px; }
 .roster { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.who { display: none; }
 .where { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.ragnar { --c: var(--ember); } .fenrir { --c: var(--ice); } .brutus { --c: var(--leaf); } .kitsune { --c: var(--violet); } .nox { --c: var(--rose); } .aeris { --c: var(--jade); } .krok { --c: var(--cobalt); } .pandu { --c: var(--gold); }
+.ragnar { --c: var(--ember); } .fenrir { --c: var(--ice); } .brutus { --c: var(--leaf); } .kitsune { --c: var(--violet); } .nox { --c: var(--rose); } .aeris { --c: var(--jade); } .krok { --c: var(--cobalt); } .pandu { --c: var(--gold); } .komo { --c: var(--venom); } .badra { --c: var(--clay); } .mao { --c: var(--saffron); } .king { --c: var(--steel); } .sisik { --c: var(--bronze); } .cili { --c: var(--pink); } .kasu { --c: var(--azure); }
 .pick { display: grid; align-content: start; padding-inline: 11px; border-left: 7px solid var(--c); }
 .pick b { font: 800 italic 27px/1 var(--ui); }
 .pick span { font-weight: 500; font-size: 16px; line-height: 1.15; }
@@ -185,6 +186,8 @@ kbd { font: 700 .82em/1.3 var(--ui); padding: 0 6px; border: 1px solid rgb(246 2
 .p1 .hp i, .p1 .hp u { transform-origin: left; }
 .hp u { background: var(--blood); }
 .hp i { background: linear-gradient(#ffe07a, var(--sun) 48%, #f0920f 52%, #e07b08); }
+.hp s { position: absolute; top: 0; bottom: 0; right: calc(var(--at) * 100%); width: calc(var(--n) * 100%); background: repeating-linear-gradient(115deg, var(--venom) 0 5px, #6fae12 5px 10px); }
+.p1 .hp s { right: auto; left: calc(var(--at) * 100%); }
 .hp i.low { background: linear-gradient(#ff9a7a, #f0452c); }
 .line { display: flex; align-items: baseline; gap: 9px; margin-top: 4px; text-shadow: 0 1px 0 var(--night), 0 0 9px var(--night); }
 .p1 .line { flex-direction: row-reverse; }
@@ -289,6 +292,9 @@ tbody td { font-weight: 700; font-size: 22px; font-variant-numeric: tabular-nums
 }
 @container (max-height: 500px) {
   .side { width: 340px; } .spin { right: 340px; } .select .head { right: 350px; }
+  /* Layar HP: tiga kolom nama saja, supaya semua petarung terlihat tanpa menggulir. Keterangan yang dipilih ada di bawahnya. */
+  .side:has(.roster) { padding: 12px 20px; gap: 9px; } .roster { grid-template-columns: repeat(3, 1fr); gap: 4px; } .pick { align-content: center; min-height: 44px; padding: 4px 4px 4px 8px; border-left-width: 5px; } .pick b { font-size: 23px; } .pick span { display: none; }
+  .who { display: block; font-size: 17px; line-height: 1.2; } .lead { order: 1; } .lead ~ .btn.go { order: 2; }
   .menu { display: grid; grid-template: auto 1fr / min(440px, 62cqw) 1fr; gap: 6px 14px; align-items: start; background: linear-gradient(90deg, rgb(12 26 19 / .93) min(400px, 56cqw), rgb(12 26 19 / .3) min(490px, 70cqw), transparent 80%); }
   .menu > :last-child { grid-area: 2 / 2; align-self: end; justify-self: end; padding: 8px 14px; background: rgb(12 26 19 / .85); }
   .menu { padding-block: 10px; } .logo { font-size: 34px; } .menu .logo span { display: none; } .menu nav { grid-area: 2 / 1; width: 100%; height: 100%; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; } .menu .item { padding: 0 6px 0 12px; min-height: 48px; align-content: center; } .menu .item b { font-size: 23px; } .menu .item span { font-size: 15px; line-height: 1.1; }

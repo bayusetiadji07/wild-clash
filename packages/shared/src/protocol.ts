@@ -1,8 +1,11 @@
 /** Kontrak pesan client ↔ server. Client hanya mengirim niat, tidak pernah hasil. */
 export const ROOM_PRIVATE = 'private';
 export const ROOM_QUICK = 'quick';
-/** private: hanya lewat kode. quick: dipasangkan server. lan: terlihat oleh semua perangkat di jaringan yang sama. */
-export type RoomMode = 'private' | 'quick' | 'lan';
+/** private: hanya lewat kode. quick: dipasangkan server. lan: terlihat oleh semua perangkat di jaringan yang sama. phone: dijalankan HP pembuatnya, tanpa server. */
+export type RoomMode = 'private' | 'quick' | 'lan' | 'phone';
+/** Tanpa huruf dan angka yang mirip: I, L, O, 0, 1. */
+export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const newCode = (pick: (n: number) => number) => Array.from({ length: 5 }, () => CODE_ALPHABET[pick(CODE_ALPHABET.length)]).join('');
 
 export type RoomPhase = 'lobby' | 'match' | 'result';
 export interface LobbyPlayer {

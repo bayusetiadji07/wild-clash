@@ -18,7 +18,7 @@ await p.addInitScript((q) => localStorage.setItem('wc.settings', JSON.stringify(
 const measure = () => p.evaluate(async () => { const sec: number[] = []; for (let k = 0; k < 8; k++) sec.push(await new Promise<number>((res) => { let n = 0; const t = performance.now(); const go = () => { n++; const d = performance.now() - t; if (d > 1000) res(Math.round((n / d) * 1000)); else requestAnimationFrame(go); }; requestAnimationFrame(go); })); return sec.sort((a, b) => a - b); });
 if (process.argv[3] === 'dunia') {
   for (const c of [0, 1, 2, 3]) {
-    await p.addInitScript((stage) => localStorage.setItem('wc.story', JSON.stringify({ last: 'kitsune', level: 'biasa', heroes: { kitsune: { stage, begun: true, shards: 0 } } })), questOf('kitsune', c).rivals[0].stage);
+    await p.addInitScript((stage) => localStorage.setItem('wc.story', JSON.stringify({ v: 3, last: 'kitsune', level: 'biasa', heroes: { kitsune: { stage, begun: true, shards: 0 } } })), questOf('kitsune', c).rivals[0].stage);
     await p.goto(process.env.URL ?? 'http://localhost:5180'); await p.waitForFunction(() => (window as any).wc?.state.screen === 'menu', null, { timeout: 40000 });
     await p.evaluate(() => { const { story } = (window as any).wc; story.open(); story.begin(); story.explore(); }); await p.waitForFunction(() => (window as any).wc.state.screen === 'world', null, { timeout: 40000 });
     await p.evaluate(async (root) => {

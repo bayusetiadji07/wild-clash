@@ -12,7 +12,7 @@ docs/
 UI React, tampilan 3D, dan simulasi dipisah. Tampilan 3D hanya membaca state simulasi dan tidak pernah mengubahnya.
 
 ## Petualangan
-Berjalan seluruhnya di browser, tanpa server. `packages/client/src/story/script.ts` berisi naskah, `story.ts` berisi urutan duel, aturan arena, tingkat kesulitan, dan kemajuan. Aturan arena diterapkan `LocalSession` tepat sebelum tiap tick, jadi simulasi bersama tidak berubah. Kemajuan ada di `localStorage`, kunci `wc.story`; isinya diperiksa saat dibaca, dan data rusak dianggap awal baru.
+Berjalan seluruhnya di browser, tanpa server. `packages/client/src/story/script.ts` berisi naskah, `story.ts` berisi urutan duel, aturan arena, tingkat kesulitan, dan kemajuan. Aturan arena diterapkan `LocalSession` tepat sebelum tiap tick, jadi simulasi bersama tidak berubah. Kemajuan ada di `localStorage`, kunci `wc.story`; isinya diperiksa saat dibaca, dan data rusak dianggap awal baru. Simpanan sekarang versi 3 (16 duel). Versi 1 dan 2 dipindahkan otomatis saat dibaca (`FROM_1` dan `FROM_2` di `story.ts`); kalau susunan babak berubah lagi, naikkan versinya dan tambah tabel perpindahannya.
 
 Dunia jelajahnya ada di `packages/client/src/world/`:
 | Berkas | Isi |
@@ -43,6 +43,13 @@ Selama HP dipegang tegak, `#stage` dan `#root` diputar 90° lewat CSS. Karena it
 Room bernama `lan`, dengan alur yang sama seperti Private Room. Bedanya, room yang masih punya kursi kosong terlihat oleh semua perangkat lewat `GET /api/lan`, yang menjawab `LanInfo`: alamat komputer tuan rumah (`packages/server/src/lan.ts`) dan daftar room. Layar VS Lokal memintanya tiap 2 detik. Tautan undangan dan QR ada di `packages/client/src/invite.ts`: `/?vs` membuka daftar, `/?room=KODE` langsung bergabung.
 
 Halamannya dibuka lewat `http://` biasa, jadi fitur browser yang mensyaratkan HTTPS tidak tersedia. Jangan memakainya tanpa cadangan; contohnya `copyText` di `invite.ts`.
+
+### HP vs HP
+Tidak ada server game. HP pembuat room menjalankan `Duel` (`packages/shared/src/duel.ts`), kode yang sama dengan yang dipakai room di server, dan menentukan hasilnya. HP kedua memprediksi seperti pada match online. Keduanya tersambung lewat dua saluran data WebRTC (`packages/client/src/peer.ts`): satu yang urut dan pasti sampai untuk alur lobby, satu yang boleh hilang untuk input dan snapshot.
+
+Kedua HP dipertemukan oleh `POST /api/meet` (`packages/server/src/meet.ts`, di Vercel lewat `meet.vercel.ts`): undangan dan jawabannya dititipkan di sana, lalu tidak dipakai lagi kecuali harus menyambung ulang. Tidak ada server perantara (TURN), jadi dua jaringan yang sama-sama tertutup tidak bisa tersambung.
+
+Karena hasilnya ditentukan salah satu HP, pembuat room bisa berbuat curang. Hasilnya tidak dicatat ke statistik.
 
 ### Pesan
 | Arah | Nama | Isi |

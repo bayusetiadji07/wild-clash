@@ -1,17 +1,20 @@
 /**
- * Uji versi khusus Training seperti pemain di HP yang dipegang tegak (tampilannya diputar mendatar), hanya lewat layar: tidak butuh window.wc.
+ * Uji versi Vercel seperti pemain di HP yang dipegang tegak (tampilannya diputar mendatar), hanya lewat layar: tidak butuh window.wc.
+ * Bagian terakhir memainkan HP vs HP dengan dua pemain, jadi dengan alamat situs publik titik temunya ikut teruji.
  * Pakai: npm run build:training, lalu npx tsx tools/training.ts [alamat]. Tanpa alamat, build lokal yang diuji.
  */
 import { createReadStream, existsSync, mkdirSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname, join } from 'node:path';
+import { extname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium, type Page } from 'playwright-core';
 
-const SHOTS = '.data/training-shots', ROOT = '.data/training/.vercel/output/static', TYPE: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.woff': 'font/woff' };
+const SHOTS = '.data/training-shots', OUT = '.data/training/.vercel/output', ROOT = `${OUT}/static`, TYPE: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.woff': 'font/woff' };
 mkdirSync(SHOTS, { recursive: true });
 let url = process.argv[2];
 if (!url) {
-  const s = createServer((q, r) => { const f = join(ROOT, new URL(q.url!, 'http://x').pathname.replace(/\/$/, '/index.html')); if (!existsSync(f)) { r.writeHead(404).end(); return; } r.writeHead(200, { 'content-type': TYPE[extname(f)] ?? 'application/octet-stream' }); createReadStream(f).pipe(r); });
+  const { default: meet } = await import(pathToFileURL(resolve(`${OUT}/functions/api/meet.func/index.mjs`)).href);
+  const s = createServer((q, r) => { if (q.url!.startsWith('/api/meet')) { void meet(q, r); return; } const f = join(ROOT, new URL(q.url!, 'http://x').pathname.replace(/\/$/, '/index.html')); if (!existsSync(f)) { r.writeHead(404).end(); return; } r.writeHead(200, { 'content-type': TYPE[extname(f)] ?? 'application/octet-stream' }); createReadStream(f).pipe(r); });
   await new Promise<void>((ok) => s.listen(5190, ok));
   url = 'http://localhost:5190';
 }
@@ -35,16 +38,6 @@ ok('Sampai ke menu', true, `${((Date.now() - t0) / 1000).toFixed(1)} dtk, ${(byt
 await p.screenshot({ path: `${SHOTS}/menu.png` });
 const off = await Promise.all(['Quick Match', 'Private Room', 'Profil'].map(async (n) => { const x = p.getByRole('button', { name: new RegExp(`^${n}`) }); return await x.isDisabled() && /Belum tersedia di versi ini/.test(await x.innerText()); }));
 ok('Quick Match, Private Room, dan Profil nonaktif dan diberi keterangan', off.every(Boolean));
-// VS Lokal di versi ini mengantar ke komputer tuan rumah. Alamat tujuannya dicegat, jadi tidak butuh server.
-await p.getByRole('button', { name: /^VS Lokal/ }).tap();
-const host = p.getByLabel('Alamat komputer'), go = p.getByRole('button', { name: 'Buka', exact: true });
-await host.fill('contoh.com'); await go.tap();
-const refused = await p.getByRole('alert').innerText();
-await p.screenshot({ path: `${SHOTS}/vs-lokal.png` });
-await p.route('http://192.168.77.5:2567/**', (r) => r.fulfill({ contentType: 'text/html', body: '<h1>komputer</h1>' }));
-await host.fill('192.168.77.5'); await go.tap(); await p.getByText('komputer').waitFor();
-ok('VS Lokal: alamat salah ditolak, alamat komputer dibuka', /bukan alamat komputer/.test(refused) && p.url() === 'http://192.168.77.5:2567/?vs', p.url());
-calls.length = 0; await p.goto(url); await training.waitFor();
 ok('Tidak ada tombol "Coba lagi" yang sia-sia', await p.getByRole('button', { name: 'Coba lagi' }).count() === 0);
 
 // Petualangan ikut di versi tanpa server: pilih petarung, baca pembuka, jelajahi wilayah pertama, lalu kembali ke menu.
@@ -88,6 +81,23 @@ await p.setViewportSize({ width: 844, height: 390 }); await p.waitForTimeout(700
 ok('Game mendatar, baik HP dipegang tegak maupun mendatar', upright && await wide());
 ok('Tombol berisi satu huruf', (await p.locator('.pad').allTextContents()).join('') === 'YXBAZRL');
 ok('Tidak menghubungi server lain', calls.length === 0, calls.slice(0, 3).join(' '));
+
+// HP vs HP: dua pemain bertemu lewat kode, lalu bertanding langsung tanpa server game.
+await p.setViewportSize({ width: 390, height: 844 });
+const p2 = await (await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 })).newPage();
+p2.setDefaultTimeout(45000); p2.on('pageerror', (e) => errors.push(`HP kedua: ${e.message}`)); p2.on('console', (m) => m.type() === 'error' && errors.push(`HP kedua: ${m.text()}`));
+await p.goto(url); const duo = [p, p2] as const, item = (x: Page) => x.getByRole('button', { name: /^HP vs HP/ });
+await item(p).tap(); await p.getByRole('button', { name: 'Buat room' }).tap();
+const link = (await p.locator('.invite svg').getAttribute('data-link'))!;
+await p.screenshot({ path: `${SHOTS}/hp-vs-hp.png` });
+await p2.goto(link); await p2.getByRole('button', { name: 'Siap' }).tap(); await p.getByRole('button', { name: 'Siap' }).tap(); await p.getByRole('button', { name: 'Mulai match' }).tap();
+await Promise.all(duo.map((x) => x.locator('.battle .stick').waitFor())); await p.getByText('Tarung!').waitFor();
+await touch('touchStart', [{ ...stick, y: s.y + s.height / 2 }]); await touch('touchMove', [stick]); await p.waitForTimeout(1500);
+for (let i = 0; i < 5; i++) { await touch('touchStart', [stick, pad]); await p.waitForTimeout(70); await touch('touchEnd', [stick]); await p.waitForTimeout(260); }
+await touch('touchEnd', []); await p.waitForTimeout(900);
+const bars = await Promise.all(duo.map((x) => x.evaluate(() => [...document.querySelectorAll<HTMLElement>('.battle .hp i')].map((e) => Math.round(Number(/scaleX\(([\d.]+)\)/.exec(e.style.transform)?.[1] ?? 1) * 1000)).sort((a, b) => a - b).join(' / '))));
+await p2.screenshot({ path: `${SHOTS}/hp-vs-hp-tarung.png` });
+ok('HP vs HP: tautan undangan mempertemukan dua HP, pukulan kena, HP di kedua layar sama', bars[0] === bars[1] && bars[0] !== '1000 / 1000', `${new URL(link).search}, ${bars.join(' dan ')}`);
 ok('Tidak ada error', errors.length === 0, errors.slice(0, 3).join(' | '));
 await b.close();
 process.exit();

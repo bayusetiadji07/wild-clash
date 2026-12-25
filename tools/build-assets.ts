@@ -62,6 +62,7 @@ async function fighter(id: string, size: number) {
     };
     for (const bn of bones) track(nodes[bn], 'rotation', b.rot[bn]);
     track(nodes.hips, 'translation', b.hips);
+    for (const [bn, v] of Object.entries(b.pos)) track(nodes[bn], 'translation', v);
   }
   return doc;
 }

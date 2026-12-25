@@ -1,7 +1,7 @@
 /** AI Training. Hanya menghasilkan input tombol yang sama dengan pemain; tidak menyentuh state. */
-import type { Move } from './characters.ts';
+import { CHARACTERS, type Move } from './characters.ts';
 import { DT, IN } from './config.ts';
-import { defOf, isFree, moveOf, type MatchState } from './sim.ts';
+import { answers, defOf, isFree, moveOf, type MatchState } from './sim.ts';
 
 export type Difficulty = 'dummy' | 'easy' | 'normal' | 'hard';
 const TUNE = {
@@ -29,6 +29,8 @@ export class AiController {
   private queue: number[] = [];
   private guard = false;
   private sawAttack = -1;
+  /** Serangan yang sedang dilihatnya akan ditepis, bukan diblok. */
+  private answer = false;
   private me: 0 | 1;
   private tune: typeof TUNE.easy | null;
   private rng: () => number;
@@ -52,7 +54,11 @@ export class AiController {
     if (om && o.t <= 2 && this.sawAttack !== s.tick - o.t) {
       this.sawAttack = s.tick - o.t;
       this.guard = this.rng() < k.block;
+      this.answer = this.guard && !!defOf(f).moves.special.parry && f.meter >= 25 && !om.unblockable && this.rng() < 0.45;
     }
+    if (this.answer && om && isFree(f) && dist < 2) { this.answer = false; return this.tap(IN.SPECIAL); }
+    // Blok yang baru dipukul dijawab dengan jurus balasan, sekali keputusan per pukulan.
+    if (f.status === 'blockstun' && f.t === 1 && dist < 1.8 && answers(f, 'special') && this.rng() < k.combo * 0.4) return this.tap(IN.SPECIAL);
     // Jurus yang menembus blok dihindari dengan melompat, pada saat terakhir yang masih sempat.
     if (om?.unblockable && om.id !== 'grab' && !om.hold) {
       if (this.guard && dist < 2.4 && o.t >= om.startup - 11 && o.t < om.startup - 4 && isFree(f)) return away | IN.JUMP;
@@ -87,7 +93,7 @@ export class AiController {
     const r = this.rng();
     const vulnerable = o.status === 'knockdown' || o.status === 'getup';
     if (vulnerable) return (this.hold = dist < 1.6 ? away : 0);
-    if (dist > 1.25) {
+    if (dist > this.near(f.char)) {
       if (dist < reach(defOf(f).moves.special) && f.meter >= 25 && r < k.aggro * 0.2) return this.tap(IN.SPECIAL);
       if (dist < 2.4 && r > 0.94) return (this.hold = toward | IN.JUMP);
       if (r < k.aggro + 0.15) return (this.hold = toward);
@@ -106,6 +112,9 @@ export class AiController {
     if (r > 0.88 - k.block * 0.2) return (this.hold = IN.BLOCK);
     return 0;
   }
+
+  /** Jarak mulai memukul. Yang kakinya panjang memukul dari lebih jauh. */
+  private near(char: string) { return Math.max(1.25, reach(CHARACTERS[char].moves.light) - 0.2); }
 
   private tap(bit: number) {
     this.queue = [bit, 0];

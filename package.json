@@ -14,6 +14,7 @@
     "build": "vite build packages/client",
     "build:e2e": "tsx tools/build-variant.ts e2e",
     "build:training": "tsx tools/build-variant.ts training",
+    "build:phone": "tsx tools/build-variant.ts phone",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p ."
   },
@@ -27,6 +28,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@vercel/functions": "^4.0.8",
     "@vitejs/plugin-react": "^6.4.0",
     "playwright-core": "^1.66.1",
     "tsx": "^4.23.16",

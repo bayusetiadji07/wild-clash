@@ -55,65 +55,84 @@ export interface NetHandlers {
   closed(reason: string): void;
 }
 
+/** Sambungan ke room, lewat server atau langsung antar HP. */
+export interface Wire {
+  send(type: string, payload?: unknown): void;
+  /** Keluar dengan sengaja. */
+  leave(): Promise<unknown>;
+}
+export interface WireEvents {
+  message(type: string, payload: unknown): void;
+  status(s: 'ok' | 'reconnecting'): void;
+  closed(reason: string): void;
+}
+const TYPES = ['lobby', 'start', 'snap', 'result', 'p', 'bye'];
+/** Room di server, lewat Colyseus. */
+function serverWire(room: Room, on: WireEvents): Wire {
+  const save = () => sessionStorage.setItem(RECON_KEY, room.reconnectionToken);
+  save();
+  for (const t of TYPES) room.onMessage(t, (m: unknown) => on.message(t, m));
+  room.onDrop(() => on.status('reconnecting'));
+  room.onReconnect(() => { save(); on.status('ok'); });
+  room.onLeave(() => { sessionStorage.removeItem(RECON_KEY); on.closed(''); });
+  return {
+    send(type, payload) { if (room.connection?.isOpen) room.send(type, payload); },
+    leave() { sessionStorage.removeItem(RECON_KEY); return room.leave(true).catch(() => {}); },
+  };
+}
+
 export class Net {
-  room: Room | null = null;
+  wire: Wire | null = null;
   rtt = 0;
   onSnap: (s: Snapshot) => void = () => {};
   private timer = 0;
-  private leaving = false;
   private h: NetHandlers;
   constructor(h: NetHandlers) { this.h = h; }
 
   private client(token: string) { const c = new Client(SERVER); c.auth.token = token; return c; }
-  create(g: Guest, room: 'private' | 'lan' = 'private') { return this.enter(() => this.client(g.token).create(room, {})); }
-  join(g: Guest, code: string) { return this.enter(() => this.client(g.token).joinById(code, {})); }
-  quick(g: Guest) { return this.enter(() => this.client(g.token).joinOrCreate('quick', {})); }
+  create(g: Guest, room: 'private' | 'lan' = 'private') { return this.online(() => this.client(g.token).create(room, {})); }
+  join(g: Guest, code: string) { return this.online(() => this.client(g.token).joinById(code, {})); }
+  quick(g: Guest) { return this.online(() => this.client(g.token).joinOrCreate('quick', {})); }
 
   /** Setelah refresh halaman di tengah match. */
   async resume(g: Guest): Promise<boolean> {
     const t = sessionStorage.getItem(RECON_KEY);
     if (!t) return false;
     sessionStorage.removeItem(RECON_KEY);
-    try { await this.enter(() => this.client(g.token).reconnect(t)); return true; } catch { return false; }
+    try { await this.online(() => this.client(g.token).reconnect(t)); return true; } catch { return false; }
   }
 
-  private async enter(open: () => Promise<Room>) {
-    this.leaving = false;
-    let room: Room;
-    try { room = await open(); } catch (e) { throw new Error(explain(e)); }
-    this.room = room;
-    const save = () => sessionStorage.setItem(RECON_KEY, room.reconnectionToken);
-    save();
-    room.onMessage('lobby', (m: { l: LobbyState; slot: number }) => this.h.lobby(m.l, m.slot));
-    room.onMessage('start', (m) => this.h.start(m));
-    room.onMessage('snap', (m: Snapshot) => this.onSnap(m));
-    room.onMessage('result', (m: MatchResult) => this.h.result(m));
-    room.onMessage('p', (t: number) => { this.rtt = this.rtt ? this.rtt * 0.7 + (performance.now() - t) * 0.3 : performance.now() - t; this.h.ping(Math.round(this.rtt)); });
-    let bye = '';
-    room.onMessage('bye', (t: string) => { bye = t; });
-    room.onDrop(() => this.h.status('reconnecting'));
-    room.onReconnect(() => { save(); this.h.status('ok'); });
-    room.onLeave(() => {
-      clearInterval(this.timer);
-      if (this.room !== room) return;
-      this.room = null;
-      sessionStorage.removeItem(RECON_KEY);
-      if (!this.leaving) this.h.closed(bye || 'Koneksi ke room terputus.');
+  private online(open: () => Promise<Room>) {
+    return this.enter(async (on) => { let room: Room; try { room = await open(); } catch (e) { throw new Error(explain(e)); } return serverWire(room, on); });
+  }
+  /** Memasang sambungan apa pun: yang datang dari sambungan lama sesudah ini diabaikan. */
+  async enter(open: (on: WireEvents) => Promise<Wire>) {
+    let wire: Wire | null = null, bye = '';
+    const mine = () => !!wire && this.wire === wire, early: [string, unknown][] = [];
+    const message = (type: string, m: unknown) => {
+      switch (type) {
+        case 'lobby': { const { l, slot } = m as { l: LobbyState; slot: number }; this.h.lobby(l, slot); break; }
+        case 'start': this.h.start(m as Parameters<NetHandlers['start']>[0]); break;
+        case 'snap': this.onSnap(m as Snapshot); break;
+        case 'result': this.h.result(m as MatchResult); break;
+        case 'p': { const ms = performance.now() - (m as number); this.rtt = this.rtt ? this.rtt * 0.7 + ms * 0.3 : ms; this.h.ping(Math.round(this.rtt)); break; }
+        case 'bye': bye = String(m); break;
+      }
+    };
+    wire = await open({
+      message: (type, m) => { if (mine()) message(type, m); else if (!wire) early.push([type, m]); },
+      status: (s) => { if (mine()) this.h.status(s); },
+      closed: (reason) => { if (!mine()) return; this.drop(); this.h.closed(bye || reason || 'Koneksi ke room terputus.'); },
     });
+    this.wire = wire;
+    for (const [t, m] of early) message(t, m);
     clearInterval(this.timer);
     this.timer = window.setInterval(() => this.send('p', [performance.now(), Math.round(this.rtt)]), 1000);
     this.send('hello');
   }
-  send(type: string, payload?: unknown) { if (this.room?.connection?.isOpen) this.room.send(type, payload); }
-  async leave() {
-    this.leaving = true;
-    const r = this.room;
-    this.room = null;
-    clearInterval(this.timer);
-    sessionStorage.removeItem(RECON_KEY);
-    this.rtt = 0;
-    await r?.leave(true).catch(() => {});
-  }
+  send(type: string, payload?: unknown) { this.wire?.send(type, payload); }
+  private drop() { const w = this.wire; this.wire = null; clearInterval(this.timer); this.rtt = 0; return w; }
+  async leave() { await this.drop()?.leave(); }
 }
 
 function explain(e: unknown): string {

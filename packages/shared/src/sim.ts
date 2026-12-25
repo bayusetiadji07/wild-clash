@@ -36,6 +36,8 @@ export interface Fighter {
   combo: number; // pukulan beruntun yang sedang diterima
   comboDmg: number;
   invuln: number;
+  venom: number; // sisa HP yang masih akan dikuras racun
+  armor: number; // pukulan yang sudah ditahan oleh jurus ini
   buf: MoveId | null;
   bufT: number;
   prev: number;
@@ -63,9 +65,15 @@ export interface MatchState {
 export type SimEvent =
   | { type: 'hit'; by: number; move: MoveId; strong: boolean; x: number; y: number; damage: number; combo: number }
   | { type: 'block'; by: number; move: MoveId; x: number; y: number }
+  /** Pukulan `by` masuk, tetapi lawannya menahannya dan terus menyerang. */
+  | { type: 'armor'; by: number; move: MoveId; x: number; y: number; damage: number }
+  /** Pukulan `by` ditepis: tanpa damage, dan `by` oleng. */
+  | { type: 'parry'; by: number; move: MoveId; x: number; y: number }
   | { type: 'swing'; by: number; move: MoveId }
   /** 'seize' = cengkeraman berhasil; bantingannya menyusul. */
   | { type: 'jump' | 'land' | 'down' | 'seize'; by: number }
+  /** Blok yang baru dipukul dijawab langsung dengan jurus balasan. */
+  | { type: 'answer'; by: number }
   | { type: 'clash'; x: number }
   | { type: 'fight' | 'suddenDeath' }
   | { type: 'ko' | 'timeUp'; winner: number }
@@ -80,7 +88,7 @@ function newFighter(char: string, side: 0 | 1): Fighter {
   return {
     char, x: side ? START_X : -START_X, y: 0, vx: 0, vy: 0, facing: side ? -1 : 1,
     hp: MAX_HP, meter: 0, status: 'idle', t: 0, move: null, hitMask: 0, contact: false, stun: 0,
-    airActed: false, low: false, combo: 0, comboDmg: 0, invuln: 0, buf: null, bufT: 0, prev: 0, tapDir: 0, tapT: 0,
+    airActed: false, low: false, combo: 0, comboDmg: 0, invuln: 0, venom: 0, armor: 0, buf: null, bufT: 0, prev: 0, tapDir: 0, tapT: 0,
     wins: 0, dealt: 0, bestCombo: 0,
   };
 }
@@ -105,7 +113,7 @@ function setStatus(f: Fighter, status: Status) {
 
 function startMove(f: Fighter, id: MoveId, i: number, ev: SimEvent[]) {
   f.meter -= defOf(f).moves[id].meterCost;
-  f.status = 'attack'; f.t = 0; f.move = id; f.hitMask = 0; f.contact = false;
+  f.status = 'attack'; f.t = 0; f.move = id; f.hitMask = 0; f.contact = false; f.armor = 0;
   f.buf = null; f.bufT = 0; f.low = false;
   if (id === 'air' || id === 'airKick') f.airActed = true; else f.vx = 0;
   if (id === 'rise') {
@@ -131,6 +139,8 @@ const airborneMove = (b: MoveId): MoveId | null => (b === 'light' || b === 'low'
 /** Naik yang ditekan lebih dulu daripada Light tetap terbaca sebagai pukulan naik. Di stik HP jarak kedua jari biasanya sekitar 0,1 detik. */
 const RISE_GRACE = 10;
 const affordable = (f: Fighter, id: MoveId) => f.meter >= defOf(f).moves[id].meterCost;
+/** Blok yang baru saja dipukul boleh langsung dijawab dengan jurus ini. */
+export const answers = (f: Fighter, id: MoveId | null): id is MoveId => f.status === 'blockstun' && !!id && !!defOf(f).moves[id].riposte && affordable(f, id);
 
 /** Dibaca juga saat hitstop supaya tekanan tombol tidak hilang. */
 function bufferInput(f: Fighter, input: number) {
@@ -192,6 +202,8 @@ function control(s: MatchState, i: number, input: number, pressed: number, ev: S
     return;
   }
 
+  if (answers(f, f.buf)) { f.facing = o.x >= f.x ? 1 : -1; ev.push({ type: 'answer', by: i }); return startMove(f, f.buf, i, ev); }
+
   if (f.status === 'jump' && f.buf && !f.airActed) {
     const act = f.buf === 'rise' && f.t <= RISE_GRACE ? 'rise' : airborneMove(f.buf);
     if (act) return startMove(f, act, i, ev);
@@ -230,7 +242,8 @@ function advance(s: MatchState, i: number, ev: SimEvent[]) {
     case 'blockstun':
     case 'hitstun':
       f.vx *= 0.86;
-      if (f.t >= f.stun) { setStatus(f, 'idle'); f.vx = 0; f.combo = 0; f.comboDmg = 0; }
+      // Yang tombol bloknya masih ditahan tetap memblok, tanpa celah satu tick di antaranya.
+      if (f.t >= f.stun) { setStatus(f, f.status === 'blockstun' && f.prev & IN.BLOCK ? 'block' : 'idle'); f.vx = 0; f.combo = 0; f.comboDmg = 0; }
       break;
     case 'knockdown':
       f.vx *= 0.8;
@@ -288,7 +301,7 @@ function carry(s: MatchState, live: boolean, ev: SimEvent[]) {
     m.hits.forEach((hit, n) => {
       if (f.t !== hit.from || !live) return;
       const applied = Math.min(n === m.hits.length - 1 ? o.hp : o.hp - 1, hit.damage);
-      o.hp -= applied; o.comboDmg += applied; f.dealt += applied;
+      o.hp -= applied; o.comboDmg += applied; f.dealt += applied; poison(o, hit);
       f.meter = Math.min(MAX_METER, f.meter + Math.round(hit.damage * 0.14));
       o.meter = Math.min(MAX_METER, o.meter + Math.round(hit.damage * 0.08));
       s.hitstop = Math.max(s.hitstop, hit.hitstop);
@@ -333,6 +346,11 @@ function separate(s: MatchState) {
 
 /** Tinggi badan saat jongkok: pukulan lurus setinggi kepala lewat di atasnya. */
 export const CROUCH_TOP = 1.16;
+/** Badannya sedang serendah orang jongkok: menahan arah bawah, serangan bawah, atau jurus yang merunduk. */
+export function crouching(f: Fighter): boolean {
+  const m = moveOf(f);
+  return f.low || !!m?.low || (!!m?.duck && f.t >= m.duck[0] && f.t <= m.duck[1]);
+}
 /** Hurtbox 3D sederhana; terpisah dari mesh visual. */
 export function hurtboxes(f: Fighter): Box[] {
   if (f.invuln > 0 || f.status === 'knockdown' || f.status === 'getup' || f.status === 'grabbed') return [];
@@ -340,7 +358,7 @@ export function hurtboxes(f: Fighter): Box[] {
   if (m?.invuln && f.t >= m.invuln[0] && f.t <= m.invuln[1]) return [];
   if (f.status === 'launched') return [{ x: 0, y: 0.7, z: 0, hx: 0.5, hy: 0.45, hz: 0.3 }];
   if (f.y > 0) return [{ x: 0, y: 1.1, z: 0, hx: 0.3, hy: 0.7, hz: 0.28 }];
-  const out: Box[] = [f.low || m?.low ? { x: 0, y: CROUCH_TOP / 2, z: 0, hx: 0.32, hy: CROUCH_TOP / 2, hz: 0.28 } : { x: 0, y: 0.9, z: 0, hx: 0.3, hy: 0.9, hz: 0.28 }];
+  const out: Box[] = [crouching(f) ? { x: 0, y: CROUCH_TOP / 2, z: 0, hx: 0.32, hy: CROUCH_TOP / 2, hz: 0.28 } : { x: 0, y: 0.9, z: 0, hx: 0.3, hy: 0.9, hz: 0.28 }];
   // Anggota badan yang terulur bisa dihukum.
   if (m && f.t >= m.startup && f.t < m.total - 6) out.push({ x: 0.45, y: m.low ? 0.55 : 1.25, z: 0, hx: 0.22, hy: 0.2, hz: 0.25 });
   return out;
@@ -358,9 +376,37 @@ const overlap = (fa: Fighter, a: Box, fb: Fighter, b: Box) =>
   Math.abs(fa.y + a.y - (fb.y + b.y)) < a.hy + b.hy &&
   Math.abs(a.z - b.z) < a.hz + b.hz;
 
+/** Racun menguras 1 HP tiap sekian tick. */
+export const VENOM_EVERY = 5;
+/** Racun yang lebih kuat menggantikan sisa racun lama; keduanya tidak dijumlahkan. */
+export const poison = (f: Fighter, hit: HitWindow, scale = 1) => { if (hit.venom && f.hp > 0) f.venom = Math.max(f.venom, Math.round(hit.venom * scale)); };
+/** Bagian damage yang tetap masuk saat pukulan ditahan. */
+export const ARMOR_KEEP = 0.6;
+/** Apakah pukulan ini ditahan oleh jurus yang sedang dikeluarkan `o`. */
+export function braced(o: Fighter, by: Move, damage: number): boolean {
+  const a = moveOf(o)?.armor;
+  return !!a && !o.armor && o.t >= a[0] && o.t <= a[1] && !by.unblockable && o.hp > damage;
+}
+function drain(s: MatchState) {
+  if (s.phaseT % VENOM_EVERY) return;
+  s.f.forEach((f, i) => {
+    if (!f.venom) return;
+    f.venom--;
+    if (f.hp > 1) { f.hp--; s.f[1 - i].dealt++; }
+  });
+}
+
 export const comboScale = (hitsBefore: number) => Math.max(0.3, 1 - 0.12 * hitsBefore);
 /** Pukulan ke-n menjatuhkan paksa: tidak ada infinite. */
 export const COMBO_LIMIT = 9;
+
+/** Berapa tick sebelum balasannya mengenai jurus tangkisan melompat, dan berapa lama penyerang yang ditepis oleng. */
+export const PARRY_LEAD = 5, PARRY_STUN = 26;
+/** Apakah pukulan ini ditepis oleh jurus yang sedang dikeluarkan `o`. */
+export function parries(o: Fighter, by: Move): boolean {
+  const p = moveOf(o)?.parry;
+  return !!p && o.t >= p[0] && o.t <= p[1] && !by.unblockable;
+}
 
 function resolveHits(s: MatchState, ev: SimEvent[]) {
   const found = [0, 1].map((i) => {
@@ -419,13 +465,31 @@ function resolveHits(s: MatchState, ev: SimEvent[]) {
       return;
     }
 
-    const damage = Math.round(hit.damage * comboScale(o.combo));
+    if (parries(o, move)) {
+      o.t = moveOf(o)!.startup - PARRY_LEAD;
+      o.meter = Math.min(MAX_METER, o.meter + 4);
+      setStatus(f, f.y > 0 ? 'launched' : 'hitstun');
+      f.stun = PARRY_STUN; f.vx = f.y > 0 ? -f.facing * 0.6 : 0; f.vy = f.y > 0 ? 2.4 : 0;
+      s.hitstop = Math.max(s.hitstop, 10);
+      ev.push({ type: 'parry', by: i, move: move.id, x: px, y: py });
+      return;
+    }
+
+    const scale = comboScale(o.combo), damage = Math.round(hit.damage * scale);
+    if (braced(o, move, damage)) {
+      const kept = Math.round(damage * ARMOR_KEEP);
+      o.armor++; o.hp -= kept; f.dealt += kept;
+      o.meter = Math.min(MAX_METER, o.meter + Math.round(damage * 0.08));
+      ev.push({ type: 'armor', by: i, move: move.id, x: px, y: py, damage: kept });
+      return;
+    }
     o.combo++;
     o.comboDmg += damage;
     f.bestCombo = Math.max(f.bestCombo, o.combo);
     const applied = Math.min(o.hp, damage);
     o.hp -= applied;
     f.dealt += applied;
+    poison(o, hit, scale);
     if (!move.meterCost) f.meter = Math.min(MAX_METER, f.meter + Math.round(damage * 0.14));
     o.meter = Math.min(MAX_METER, o.meter + Math.round(damage * 0.08));
 
@@ -463,6 +527,7 @@ function checkRound(s: MatchState, ev: SimEvent[]) {
   if (!s.sudden) {
     s.sudden = true;
     s.clock = SUDDEN_DEATH_SECONDS * TICK_RATE;
+    for (const f of s.f) f.venom = 0; // damage pertama menang, jadi sisa racun tidak boleh menentukan
     ev.push({ type: 'suddenDeath' });
   } else endRound(s, -1, ev, false);
 }
@@ -531,6 +596,7 @@ export function step(s: MatchState, inputs: readonly [number, number]): SimEvent
   separate(s);
   if (live) {
     resolveHits(s, ev);
+    drain(s);
     checkRound(s, ev);
   }
   return ev;

@@ -15,7 +15,7 @@ async function phone(label: string, width: number, height: number) {
   const up = height > width, ctx = await b.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }), p = await ctx.newPage(), cdp = await ctx.newCDPSession(p), errors: string[] = [];
   p.setDefaultTimeout(30000); p.on('pageerror', (e) => errors.push(e.message));
   await p.addInitScript('globalThis.__name = (f) => f');
-  await p.addInitScript(() => { localStorage.setItem('wc.settings', JSON.stringify({ quality: 'low', mute: true })); localStorage.setItem('wc.story', JSON.stringify({ last: 'ragnar', level: 'biasa', heroes: { ragnar: { stage: 0, begun: true, shards: 0 } } })); });
+  await p.addInitScript(() => { localStorage.setItem('wc.settings', JSON.stringify({ quality: 'low', mute: true })); localStorage.setItem('wc.story', JSON.stringify({ v: 3, last: 'ragnar', level: 'biasa', heroes: { ragnar: { stage: 0, begun: true, shards: 0 } } })); });
   await p.goto(process.env.URL ?? 'http://localhost:5180');
   await p.getByRole('button', { name: /^Petualangan/ }).tap(); await p.getByRole('button', { name: 'Lanjutkan' }).tap(); await p.getByRole('button', { name: 'Jelajahi' }).tap();
   await p.locator('.world').waitFor(); await p.waitForTimeout(600);

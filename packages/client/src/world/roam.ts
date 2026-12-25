@@ -92,6 +92,9 @@ export class Roam {
     if (me) { me.outer.setEnabled(true); me.inner.rotation.y = 0; this.pose(me, h, at, gy, dt); }
     this.special(h, at, gy, dt);
     this.crowd(dt, at);
+    // Racun terlihat pada dirimu dan pada bayangan terdekat yang terkena.
+    const sick = world.foes.filter((b) => b.venom > 0 && b.hp > 0 && this.views.has(b.id)).sort((p, q) => gapOf(p, h) - gapOf(q, h))[0];
+    this.host.vfx.venom(0, me && h.venom > 0 && h.hp > 0 ? me.anim.joint('chest')! : null); this.host.vfx.venom(1, sick ? this.views.get(sick.id)!.anim.joint('chest')! : null);
     for (const s of this.stands) {
       const d = gapOf(s.npc.spot, at); s.view.outer.setEnabled(d < 42);
       if (d >= 42) continue;
@@ -173,9 +176,11 @@ export class Roam {
   private effect(e: WorldEvent) {
     const { vfx } = this.host, w = this.session.world, body = (id: number) => (id === HERO ? w.hero : w.foes.find((b) => b.id === id)!);
     const near = (b: Spot) => Math.max(0, 1 - gapOf(b, w.hero) / 24);
-    if (e.type === 'hit' || e.type === 'block') {
+    if (e.type === 'hit' || e.type === 'block' || e.type === 'armor' || e.type === 'parry') {
       const a = body(e.who), o = body(e.to); vfx.plane(e.x, this.ground(e), e.z, turnOf(e.yaw));
       if (e.type === 'block') { vfx.block(0, e.y); audio.play('block'); this.host.shake(0.03); }
+      else if (e.type === 'armor') { vfx.armor(0, e.y, o.char); audio.play('armor'); this.host.shake(0.05); }
+      else if (e.type === 'parry') { vfx.parry(0, e.y, o.char); audio.play('parry'); this.host.shake(0.07); }
       else {
         vfx.impact(0, e.y, 1, e.strong, a.char); if (e.strong) vfx.puff(0, 14);
         (e.to === HERO ? this.host.hero() : this.views.get(o.id))?.hit(e.strong);
@@ -188,6 +193,7 @@ export class Roam {
           if (e.move === 'special' || e.move === 'ultimate') { audio.play(e.move, LOOKS[b.char].voice, b.char); vfx.charge(0, 1.2, b.char); if (e.move === 'ultimate') this.host.dim(0.8); }
           else if (k > 0.5) audio.play(BIG.has(e.move) ? 'swingBig' : 'swing');
           break;
+        case 'answer': vfx.parry(0.3, 1.1, b.char); audio.play('parry'); break;
         case 'jump': vfx.puff(0, 8); break;
         case 'seize': audio.play('grab'); this.host.shake(0.04); break;
         case 'land': vfx.puff(0, 10); if (e.who === HERO) audio.play('land'); break;

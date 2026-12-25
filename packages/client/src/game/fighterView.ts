@@ -1,4 +1,5 @@
 import type { Scene } from '@babylonjs/core/scene';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Constants } from '@babylonjs/core/Engines/constants';
 import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import type { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
@@ -22,6 +23,10 @@ export class FighterView {
   /** Waktu sejak lepas dari bantingan; selama itu sikapnya kembali tegak bersamaan dengan pergantian klip. */
   private freed = 1;
   private hipsUp: number;
+  /** Sendi dari akar sampai kepala, dan pusat tengkoraknya. */
+  private spine: TransformNode[] = [];
+  private skull = new Vector3();
+  private crown = 0.12;
   readonly meshes: AbstractMesh[];
   readonly anim: Animator;
   readonly char: string;
@@ -80,6 +85,8 @@ export class FighterView {
     }
     this.anim = new Animator(this.entries.animationGroups);
     this.hipsUp = this.anim.joint('hips')!.position.y;
+    for (let n: TransformNode | null = this.anim.joint('head')!; n; n = n.parent as TransformNode | null) this.spine.unshift(n);
+    const [up, r] = LOOKS[char].skull ?? [0.12, 0.12]; this.skull.y = up; this.crown = r;
     this.anim.play('idle', 0, 1);
   }
 
@@ -96,6 +103,13 @@ export class FighterView {
     this.decay(dt);
   }
   restartClock() { this.clock = 0; }
+
+  /** Sekejap saat terbanting, sisa putaran bantingan dan klip rebah bertumpuk; badan diangkat secukupnya agar kepala tidak masuk lantai. */
+  private clearFloor() {
+    for (const n of this.spine) n.computeWorldMatrix(true);
+    const floor = this.outer.getAbsolutePosition().y - this.outer.position.y;
+    this.inner.position.y = Math.max(0, floor + this.crown - Vector3.TransformCoordinates(this.skull, this.spine.at(-1)!.getWorldMatrix()).y);
+  }
 
   private decay(dt: number) {
     this.flash = Math.max(0, this.flash - dt * 6);
@@ -125,6 +139,7 @@ export class FighterView {
   /** @param t tick status termasuk pecahan render. @param grip bantingan lawan, bila sedang dicengkeram. */
   update(f: Fighter, t: number, x: number, y: number, dt: number, shake: number, grip: Grip | null = null) {
     this.outer.position.set(x + shake, y, 0);
+    this.inner.position.y = 0;
     this.outer.scaling.x = f.facing; // cermin: dada selalu menghadap kamera
     this.clock += dt;
     const a = this.anim;
@@ -171,6 +186,7 @@ export class FighterView {
     }
     const m = f.status === 'attack' ? moveOf(f) : null, spun = m?.hold && holdAt(m.hold, t).turn;
     this.bend(f.status === 'grabbed' && grip ? (({ x: far, ...p }) => ({ ...p, far }))(holdAt(grip.hold, grip.t)) : spun ? { tilt: 0, turn: spun, y: 0, far: 0 } : null, dt);
+    if (f.status === 'grabbed' || f.status === 'knockdown') this.clearFloor();
     this.lastT = f.t;
     this.lastMove = f.move;
     this.lastStatus = f.status;

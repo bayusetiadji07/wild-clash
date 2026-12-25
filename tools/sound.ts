@@ -4,6 +4,7 @@
  */
 import { readdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { CHARACTERS } from '@wild-clash/shared';
 import { questOf } from '../packages/client/src/world/quest.ts';
 
 const b = await chromium.launch({ channel: process.env.BROWSER ?? 'chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
@@ -15,7 +16,7 @@ async function open(at = 0): Promise<Page> {
   p.on('pageerror', (e) => bad.push(e.message)); p.on('console', (m) => m.type() === 'error' && bad.push(m.text()));
   p.on('response', (r) => { if (r.url().includes('/sfx/')) { got.add(r.url().split('/').pop()!.split('?')[0]); if (!r.ok()) bad.push(r.url()); } });
   await p.addInitScript('globalThis.__name = (f) => f');
-  await p.addInitScript((at) => { localStorage.setItem('wc.settings', JSON.stringify({ quality: 'low' })); if (!localStorage.getItem('wc.story')) localStorage.setItem('wc.story', JSON.stringify({ last: 'ragnar', level: 'biasa', heroes: { ragnar: { stage: at, begun: true, shards: 0 } } })); }, at);
+  await p.addInitScript((at) => { localStorage.setItem('wc.settings', JSON.stringify({ quality: 'low' })); if (!localStorage.getItem('wc.story')) localStorage.setItem('wc.story', JSON.stringify({ v: 3, last: 'ragnar', level: 'biasa', heroes: { ragnar: { stage: at, begun: true, shards: 0 } } })); }, at);
   await p.goto(process.env.URL ?? 'http://localhost:5180'); await p.getByRole('button', { name: /^Training/ }).waitFor();
   await p.evaluate(() => { const a = (window as any).wc.audio, w = window as any; w.log = []; const o = a.play.bind(a), s = a.step.bind(a); a.play = (id: string, v: number, c: string) => { w.log.push(id); return o(id, v, c); }; a.step = (id: string, wade: boolean, run: boolean) => { w.log.push('langkah'); return s(id, wade, run); }; });
   return p;
@@ -29,6 +30,17 @@ async function duel() {
     await p.waitForTimeout(400); await p.waitForFunction(() => { const f = (window as any).wc.stage.session.state.f; return f[0].status === 'idle' && f[1].status === 'idle'; }, null, { timeout: 9000 });
     const log = await p.evaluate(() => (window as any).log as string[]); ok(`Duel, ${d ? d.toUpperCase() + ' + ' : ''}${k.toUpperCase()}`, log.includes(want) && log.length >= 2, log.join(' '));
   }
+  await p.context().close();
+}
+/** Suara yang hanya milik satu petarung: semburan, tahan pukulan, tangkisan, dan gada. */
+async function own(me: string, want: string) {
+  const p = await open(); await p.getByRole('button', { name: /^Training/ }).click(); await p.getByRole('radiogroup', { name: 'Pilih petarung' }).getByRole('radio', { name: new RegExp(`^${CHARACTERS[me].name}`) }).click();
+  await p.getByRole('radio', { name: 'Diam' }).click(); await p.getByRole('button', { name: 'Mulai latihan' }).click(); await p.waitForFunction(() => (window as any).wc.stage.session?.state.phase === 'fight');
+  await p.evaluate(() => { const f = (window as any).wc.stage.session.state.f; f[0].meter = 100; f[0].x = -0.6; f[1].x = 0.6; (window as any).log.length = 0; });
+  await p.keyboard.down('l'); await p.waitForFunction(() => (window as any).wc.stage.session.state.f[0].move === 'special'); await p.keyboard.up('l');
+  if (want === 'parry' || want === 'armor') await p.evaluate(() => Object.assign((window as any).wc.stage.session.state.f[1], { status: 'attack', move: 'light', t: 0, hitMask: 0 }));
+  await p.waitForFunction(() => (window as any).wc.stage.session.state.f[0].status === 'idle', null, { timeout: 9000 });
+  const log = await p.evaluate(() => (window as any).log as string[]); ok(`Ciri khas ${CHARACTERS[me].name}`, log.includes(want), log.join(' '));
   await p.context().close();
 }
 async function world(c: number) {
@@ -48,7 +60,7 @@ async function world(c: number) {
   await p.evaluate(() => (window as any).wc.actions.pauseWorld(true)); await p.getByRole('button', { name: 'Ke peta' }).click(); await p.locator('.route').waitFor();
   await p.context().close();
 }
-await Promise.all([(async () => { await duel(); await world(0); })(), (async () => { for (const c of [3, 2, 1]) await world(c); })()]);
+await Promise.all([(async () => { await duel(); for (const [me, want] of [['komo', 'spit'], ['badra', 'armor'], ['mao', 'parry'], ['king', 'mace'], ['sisik', 'roll']]) await own(me, want); await world(0); })(), (async () => { for (const c of [3, 2, 1]) await world(c); })()]);
 const miss = files.filter((f) => !got.has(f));
 ok('Semua berkas suara termuat', !miss.length, `${files.length - miss.length} dari ${files.length}${miss.length ? ': ' + miss.join(' ') : ''}`);
 ok('Tidak ada error', !bad.length, [...new Set(bad)].slice(0, 3).join(' | '));

@@ -1,11 +1,11 @@
 /** Integrasi: server sungguhan di port acak, dua SDK client lewat WebSocket. */
 import { Client, type Room } from '@colyseus/sdk';
-import { IN, isArena, unpackMatch, type LanInfo, type LobbyState, type MatchResult, type MatchState, type Profile, type Snapshot } from '@wild-clash/shared';
+import { IN, TIMES, isArena, unpackMatch, type LanInfo, type LobbyState, type MatchResult, type MatchState, type Profile, type Snapshot } from '@wild-clash/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 process.env.LOG = 'off';
 const { createApp } = await import('../src/app.ts');
 const { embedded } = await import('../src/db.ts');
-const { FightRoom, TIMES } = await import('../src/room.ts');
+const { FightRoom } = await import('../src/room.ts');
 const { Store } = await import('../src/store.ts');
 type Record = Parameters<typeof FightRoom.record>[0];
 const recorded: Record[] = [];

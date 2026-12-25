@@ -47,6 +47,15 @@ describe('serangan', () => {
     run(t, 45, tap(IN.SPECIAL), IN.BLOCK);
     expect(t.f[1].hp).toBe(1);
   });
+  it('blok yang terus ditahan tidak punya celah di antara dua pukulan, pada jarak waktu berapa pun', () => {
+    for (let gap = 1; gap <= 24; gap++) {
+      const s = ready();
+      const hit = () => { Object.assign(s.f[0], { status: 'attack', move: 'light', t: CHARACTERS.ragnar.moves.light.startup - 1, hitMask: 0, contact: false }); s.f[0].x = -0.45; s.f[1].x = 0.45; };
+      hit(); run(s, 1, 0, IN.BLOCK); while (s.hitstop > 0) run(s, 1, 0, IN.BLOCK); // pukulan pertama tertahan
+      run(s, gap - 1, 0, IN.BLOCK); hit(); run(s, 1, 0, IN.BLOCK);
+      expect(s.f[1].hp, `jarak ${gap}`).toBe(MAX_HP);
+    }
+  });
   it('grab menembus blok lalu membanting', () => {
     const s = ready();
     const ev = run(s, 90, tap(IN.GRAB), IN.BLOCK);

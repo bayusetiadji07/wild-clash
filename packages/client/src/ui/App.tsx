@@ -5,7 +5,7 @@ import { along, coarse, span, turned } from '../game/screen.ts';
 import { copyText } from '../invite.ts';
 import { ONLINE } from '../net.ts';
 import { Battle } from './Battle.tsx';
-import { Invite, LanScreen } from './Lan.tsx';
+import { Invite, LanScreen, PhoneScreen } from './Lan.tsx';
 import { ProfileScreen } from './Profile.tsx';
 import { Scene, StoryScreen } from './Story.tsx';
 import { World } from './World.tsx';
@@ -32,6 +32,7 @@ export function App() {
       {s.screen === 'settings' && <SettingsScreen />}
       {s.screen === 'private' && <PrivateRoom />}
       {s.screen === 'lan' && <LanScreen />}
+      {s.screen === 'phone' && <PhoneScreen />}
       {s.screen === 'quick' && <Quick />}
       {s.screen === 'lobby' && s.lobby && <Lobby />}
       {s.screen === 'battle' && <Battle key={s.battleId} />}
@@ -60,7 +61,7 @@ function Menu() {
   const items: [string, string, () => void, boolean?][] = [
     ['Petualangan', 'Jelajahi empat wilayah dan kalahkan bosnya', story.open],
     ONLINE ? ['VS Lokal', off ? why : s.lan ? 'Lawan teman di Wi-Fi yang sama' : 'Hanya di server komputer sendiri', () => actions.go('lan'), off || !s.lan]
-      : ['VS Lokal', 'Lewat komputer di Wi-Fi yang sama', () => actions.go('lan')],
+      : ['HP vs HP', 'Lawan teman langsung, tanpa komputer', () => actions.go('phone')],
     ['Quick Match', off ? why : s.lan ? 'Lawan siapa saja di jaringan ini' : 'Cari lawan dari mana saja', actions.quickMatch, off],
     ['Private Room', off ? why : 'Undang teman dengan kode', () => actions.go('private'), off],
     ['Training', 'Latihan lokal melawan AI', () => actions.go('training')],
@@ -73,7 +74,7 @@ function Menu() {
       <Logo />
       <nav>{items.map(([t, d, f, dis]) => <Btn key={t} className="item" disabled={dis || s.busy} onClick={f}><b>{t}</b><span>{d}</span></Btn>)}</nav>
       <footer>
-        {ONLINE ? <GuestTag /> : <div className="guest"><span>Versi tanpa online. VS Lokal dibuka lewat komputer.</span></div>}
+        {ONLINE ? <GuestTag /> : <div className="guest"><span>Versi tanpa server. Lawan teman lewat HP vs HP.</span></div>}
         <p className="later">Belum tersedia: ranked.</p>
       </footer>
     </main>
@@ -100,10 +101,11 @@ export function SpinPad() {
   return <div className="spin" onPointerDown={(e) => { last.current = along(e); e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={move} onPointerUp={() => { last.current = null; }} onPointerCancel={() => { last.current = null; }}><span>Geser untuk memutar</span></div>;
 }
 export function Roster({ value, onPick, disabled, note }: { value: string; onPick: (c: string) => void; disabled?: boolean; note?: (c: string) => string }) {
-  return <div className="roster" role="radiogroup" aria-label="Pilih petarung">{roster.map((id) => {
+  const about = (id: string) => (note ? note(id) : `${CHARACTERS[id].species}, ${CHARACTERS[id].style}`);
+  return <><div className="roster" role="radiogroup" aria-label="Pilih petarung">{roster.map((id) => {
     const c = CHARACTERS[id];
-    return <Btn key={id} role="radio" aria-checked={value === id} disabled={disabled} className={`pick ${id}`} onClick={() => onPick(id)}><b>{c.name}</b><span>{note ? note(id) : `${c.species}, ${c.style}`}</span></Btn>;
-  })}</div>;
+    return <Btn key={id} role="radio" aria-checked={value === id} disabled={disabled} className={`pick ${id}`} onClick={() => onPick(id)}><b>{c.name}</b><span>{about(id)}</span></Btn>;
+  })}</div><p className="who">{CHARACTERS[value].name}: {about(value)}</p></>;
 }
 const ArenaPick = ({ value, onPick, disabled }: { value: string; onPick: (id: string) => void; disabled?: boolean }) => (
   <div className="seg duo" role="radiogroup" aria-label="Pilih arena">{ARENA_IDS.map((id) => <Btn key={id} role="radio" aria-checked={value === id} disabled={disabled} title={ARENAS[id].blurb} onClick={() => onPick(id)}>{ARENAS[id].name}</Btn>)}</div>
@@ -235,13 +237,13 @@ function Lobby() {
     : both ? (l.mode === 'quick' ? 'Memulai…' : host ? 'Semua siap. Mulai kapan saja.' : 'Menunggu host memulai.') : me.ready ? `Menunggu ${foe.name} siap.` : 'Pilih petarung lalu tekan Siap.';
   return (
     <main className="select">
-      <Head title={{ quick: 'Lawan ditemukan', private: 'Private Room', lan: 'VS Lokal' }[l.mode]} onBack={() => actions.leaveRoom(l.mode === 'lan' ? 'lan' : 'menu')}>
-        {l.mode === 'private' && <button type="button" className="share" onClick={copy} aria-label={`Salin kode ${l.code}`}><b>{l.code}</b><span>{copied ? 'Tersalin' : 'Salin kode'}</span></button>}
+      <Head title={{ quick: 'Lawan ditemukan', private: 'Private Room', lan: 'VS Lokal', phone: 'HP vs HP' }[l.mode]} onBack={() => actions.leaveRoom(l.mode === 'lan' || l.mode === 'phone' ? l.mode : 'menu')}>
+        {(l.mode === 'private' || l.mode === 'phone') && <button type="button" className="share" onClick={copy} aria-label={`Salin kode ${l.code}`}><b>{l.code}</b><span>{copied ? 'Tersalin' : 'Salin kode'}</span></button>}
         {l.deadline !== null && l.mode === 'quick' && <span className="deadline">{l.deadline} dtk</span>}
       </Head>
       <SpinPad />
       <section className="side">
-        {l.mode === 'lan' && !foe && <Invite room={l.code} />}
+        {(l.mode === 'lan' || l.mode === 'phone') && !foe && <Invite room={l.code} phone={l.mode === 'phone'} />}
         <Roster value={me.char} disabled={me.ready} onPick={actions.select} />
         <Stats id={me.char} />
         {l.mode !== 'quick' && host
@@ -251,7 +253,7 @@ function Lobby() {
           const p = l.players.find((x) => x.slot === i);
           return <li key={i} className={p ? `s${i} ${p.ready ? 'ready' : ''}` : 'empty'}>{p
             ? <><b>{p.name}{i === slot ? ' (kamu)' : ''}{l.mode !== 'quick' && l.host === i ? ', host' : ''}</b><span>{CHARACTERS[p.char].name}{p.ping ? `, ${p.ping} ms` : ''}</span><em>{!p.connected ? 'Terputus' : p.ready ? 'Siap' : 'Memilih'}</em></>
-            : <><b>Kosong</b><span>{l.mode === 'lan' ? 'Menunggu lawan bergabung' : `Bagikan kode ${l.code}`}</span></>}</li>;
+            : <><b>Kosong</b><span>{l.mode === 'lan' || l.mode === 'phone' ? 'Menunggu lawan bergabung' : `Bagikan kode ${l.code}`}</span></>}</li>;
         })}</ul>
         <p aria-live="polite">{l.notice ?? state}</p>
         <div className="row">

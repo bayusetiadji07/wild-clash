@@ -1,6 +1,8 @@
 # WILD CLASH: Animal Fighting Arena
 
-Game pertarungan 3D di browser: online untuk dua pemain, atau sendirian lewat Petualangan. Tanpa akun.
+Game pertarungan 3D di browser dengan lima belas petarung: melawan teman, atau sendirian lewat Petualangan. Tanpa akun.
+
+**Main di HP:** buka https://wild-clash-beta.vercel.app. Isinya Petualangan, Training, dan HP vs HP.
 
 ## Menjalankan
 Butuh Node 22 atau lebih baru.
@@ -15,7 +17,17 @@ Petualangan dan Training tetap bisa dimainkan tanpa server.
 
 Sesudah `npm run build`, game juga bisa dibuka langsung dari server di http://localhost:2567, tanpa `npm run dev`.
 
-## VS Lokal: bermain di Wi-Fi yang sama
+## HP vs HP: tanpa komputer
+1. Di kedua HP, buka https://wild-clash-beta.vercel.app dan pilih **HP vs HP**.
+2. HP pertama menekan **Buat room**. Muncul kode lima huruf dan QR.
+3. HP kedua mengetik kodenya, atau scan QR-nya.
+4. Pilih petarung, tekan **Siap**, lalu pembuat room memulai.
+
+- Kedua HP sebaiknya di Wi-Fi yang sama, atau yang satu memakai hotspot yang lain. Lewat dua jaringan berbeda bisa berhasil, tetapi sering gagal karena tidak ada server perantara.
+- Internet dibutuhkan untuk membuka halaman dan mempertemukan kedua HP. Sesudah itu pertandingannya berjalan langsung dari HP ke HP.
+- HP pembuat room menjalankan pertandingannya. Kalau pindah aplikasi, pertandingan menunggu sampai ia kembali.
+
+## VS Lokal: komputer sebagai tuan rumah
 Satu komputer menjadi tuan rumah. HP dan komputer lain cukup memakai browser, tanpa memasang apa pun.
 
 1. Di komputer tuan rumah, klik dua kali `MAIN-LOKAL.cmd` (atau `npm run lokal`). Game terbuka di layar VS Lokal.
@@ -27,17 +39,16 @@ Satu komputer menjadi tuan rumah. HP dan komputer lain cukup memakai browser, ta
 - Semua perangkat harus di Wi-Fi atau hotspot yang sama. Internet tidak dibutuhkan selama bermain.
 - Kalau Windows bertanya soal firewall, pilih Izinkan. Tanpa itu, perangkat lain tidak bisa masuk.
 - Alamat tidak mau terbuka di HP? Beberapa Wi-Fi umum memblokir sambungan antarperangkat. Nyalakan hotspot di HP, lalu sambungkan komputer dan HP lain ke sana.
-- Situs di Vercel tidak bisa menjalankan match VS Lokal. Menu VS Lokal di sana hanya mengantar ke alamat komputer tuan rumah, dan komputer itu harus menyala.
 
 **Data pemain** ada di folder `.data`. Menghapusnya menghapus semua statistik dan identitas guest. Untuk cadangan, matikan server lalu salin folder itu.
 
 ## Petualangan
-Mode cerita untuk satu pemain. Empat lonceng purba bungkam, dan bayangan tiap petarung lepas dari pemiliknya. Pilih satu dari delapan petarung, lalu jelajahi empat wilayah terbuka. Tiap petarung punya pembuka, dialog, dan penutupnya sendiri.
+Mode cerita untuk satu pemain. Empat lonceng purba bungkam, dan bayangan tiap petarung lepas dari pemiliknya. Pilih satu dari lima belas petarung, lalu jelajahi empat wilayah terbuka. Tiap petarung punya pembuka, dialog, dan penutupnya sendiri.
 
 Di tiap wilayah:
 1. Berjalan bebas dari api unggun. Panah di atas layar dan peta kecil menunjukkan tujuan terdekat.
 2. Kalahkan bayangan penjaga di tiga tempat, lalu ambil pecahan loncengnya.
-3. Tantang petarung setempat berduel.
+3. Tantang tiga petarung setempat berduel.
 4. Sesudah semuanya selesai, gerbang terbuka dan bosnya menunggu di dalam.
 
 - Tumbang saat menjelajah berarti bangkit di api unggun. Pecahan yang sudah diambil tetap milikmu.
@@ -68,7 +79,7 @@ Di layar sentuh, stik dan tombolnya muncul otomatis. Arti hurufnya ada di menu j
 Di HP, game selalu mendatar, juga saat HP dipegang tegak. Ketukan pertama meminta layar penuh dan mengunci arah layar. Bila browser menolak, tampilannya diputar oleh game sendiri.
 
 ## Status milestone
-Petualangan dan VS Lokal bukan bagian dari milestone PRD. Petualangan ditempatkan PRD sesudah mode online stabil, tetapi pengguna memintanya lebih dulu. VS Lokal lulus uji di satu komputer lewat alamat Wi-Fi-nya. Di HP sungguhan sudah bisa dibuka dan dimainkan, tetapi belum ada match yang sampai selesai.
+Petualangan, VS Lokal, HP vs HP, dan tujuh petarung tambahan (Komo, Badra, Mao, King, Sisik, Cili, Kasu) bukan bagian dari milestone PRD. Petualangan ditempatkan PRD sesudah mode online stabil, tetapi pengguna memintanya lebih dulu. VS Lokal lulus uji di satu komputer lewat alamat Wi-Fi-nya. Di HP sungguhan sudah bisa dibuka dan dimainkan, tetapi belum ada match yang sampai selesai. HP vs HP lulus uji dengan dua browser di satu komputer, juga di situs publiknya, tetapi belum dicoba dengan dua HP sungguhan.
 
 | | Status |
 |---|---|
@@ -78,7 +89,7 @@ Petualangan dan VS Lokal bukan bagian dari milestone PRD. Petualangan ditempatka
 | M4 Quick Match | Kode selesai dan lulus uji lokal, satu proses server |
 | M5 Profil, statistik, dan riwayat | Selesai dan lulus uji lokal. Memakai PostgreSQL tertanam; server PostgreSQL terpisah belum dicoba |
 | M6 8 petarung, 4 arena | Selesai dan lulus uji lokal: 8 petarung dan 4 arena bisa dipilih, dan semua jurusnya keluar. Keseimbangan baru diuji dengan AI lawan AI, belum dengan pemain sungguhan |
-| M7 Rilis publik lewat HTTPS | Belum. Baru [versi tanpa online](https://wild-clash-beta.vercel.app), berisi Petualangan dan Training, yang bisa dibuka umum |
+| M7 Rilis publik lewat HTTPS | Belum. Baru [versi tanpa online](https://wild-clash-beta.vercel.app), berisi Petualangan, Training, dan HP vs HP, yang bisa dibuka umum |
 
 ## Dokumen
 - [Arsitektur dan model data](docs/ARSITEKTUR.md)

@@ -8,7 +8,7 @@ import { RADIUS, gapOf, type Spot } from '../world/maps.ts';
 import { SHARDS, doorAt, gateOpen, goalOf, lockAt, popcount, present, questOf } from '../world/quest.ts';
 import { fighting, takenMask, type WorldEvent } from '../world/sim.ts';
 import { AudioSettings, Btn } from './App.tsx';
-import { Touch } from './Battle.tsx';
+import { Touch, drainMark } from './Battle.tsx';
 
 const KEYS: [string, string][] = coarse
   ? [['Stik', 'Jalan; dorong penuh untuk lari'], ['Geser layar', 'Putar kamera'], ['X', 'Pukulan; tekan terus untuk kombo empat pukulan'], ['Y', 'Tendangan'], ['A X, A Y', 'Pukulan dan tendangan udara'], ['L + X', 'Pukulan bawah'], ['L + Y', 'Sapuan'], ['L', 'Block'], ['B', 'Special, 25 meter'], ['Z', 'Ultimate, 100 meter'], ['R', 'Grab'], ['A', 'Lompat']]
@@ -27,7 +27,7 @@ export function World() {
 
   useEffect(() => {
     const el = root.current!, $ = <T extends HTMLElement>(q: string) => el.querySelector<T>(q)!;
-    const hp = $('.hp i'), lag = $('.hp u'), meter = $('.meter i'), wrap = $('.meter'), far = $('.far'), needle = $('.needle'), combo = $('.combo'), bars = [...el.querySelectorAll<HTMLElement>('.tag')], canvas = $<HTMLCanvasElement>('canvas'), cx = canvas.getContext('2d')!;
+    const hp = $('.hp i'), lag = $('.hp u'), toxin = $('.hp s'), meter = $('.meter i'), wrap = $('.meter'), far = $('.far'), needle = $('.needle'), combo = $('.combo'), bars = [...el.querySelectorAll<HTMLElement>('.tag')], canvas = $<HTMLCanvasElement>('canvas'), cx = canvas.getContext('2d')!;
     const q = questOf(hero, chapter), held = new Set<string>();
     let raf = 0, slow = 1, hits = 0, hitAt = 0, last = performance.now(), due = 0, open: boolean | null = null, noteAt = 0, timer = 0;
     const show = (text: string, ms: number, sub?: string) => { setCall({ text, sub, k: Math.random() }); clearTimeout(timer); timer = window.setTimeout(() => setCall(null), ms); };
@@ -65,7 +65,7 @@ export function World() {
       const w = roam.session.world, h = w.hero, v = h.hp / h.maxHp, mask = takenMask(w);
       if (held.size && !roam.session.paused) roam.turn(((held.has('KeyE') ? 1 : 0) - (held.has('KeyQ') ? 1 : 0)) * dt * 2.4, 0);
       slow = Math.max(v, slow + (v - slow) * 0.06);
-      hp.style.transform = `scaleX(${v})`; lag.style.transform = `scaleX(${slow})`; hp.classList.toggle('low', v < 0.25);
+      hp.style.transform = `scaleX(${v})`; lag.style.transform = `scaleX(${slow})`; hp.classList.toggle('low', v < 0.25); drainMark(toxin, v, Math.min(h.venom, h.hp - 1) / h.maxHp);
       meter.style.transform = `scaleX(${h.meter / MAX_METER})`; wrap.classList.toggle('full', h.meter >= MAX_METER);
       combo.style.opacity = hits > 1 && now - hitAt < 1200 ? '1' : '0'; if (now - hitAt > 1200) hits = 0;
       const near = w.foes.filter((b) => b.gone < 40 && b.mood !== 'tenang' && gapOf(b, h) < 13).slice(0, bars.length);
@@ -121,7 +121,7 @@ export function World() {
       <div className={`p p0 me ${hero}`}>
         {s.portraits[0] && <img src={s.portraits[0]} alt="" />}
         <div className="col">
-          <div className="hp"><u /><i /></div>
+          <div className="hp"><u /><i /><s title="Racun" /></div>
           <div className="line"><b>{CHARACTERS[hero].name}</b><ul className="shards" aria-label={`Pecahan lonceng ${popcount(shards)} dari ${SHARDS}`}>{Array.from({ length: SHARDS }, (_, i) => <li key={i} className={i < popcount(shards) ? 'on' : ''} />)}</ul></div>
           <div className="meter"><i /></div>
         </div>

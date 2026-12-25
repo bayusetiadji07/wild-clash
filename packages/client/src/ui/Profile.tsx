@@ -4,7 +4,7 @@ import { actions, useApp } from '../app.ts';
 import { Btn, GuestTag, Head } from './App.tsx';
 
 const WORD = { win: 'Menang', loss: 'Kalah', draw: 'Seri' } as const;
-const MODE = { quick: 'Quick Match', private: 'Private Room', lan: 'VS Lokal' } as const;
+const MODE = { quick: 'Quick Match', private: 'Private Room', lan: 'VS Lokal', phone: 'HP vs HP' } as const;
 const when = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const day = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 const num = new Intl.NumberFormat('id-ID');

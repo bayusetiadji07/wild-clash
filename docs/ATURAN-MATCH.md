@@ -17,6 +17,7 @@ Semua angka ada di `packages/shared/src/config.ts`, `characters.ts`, dan `TIMES`
 - Damage menyusut selama combo. Combo berhenti di 9 hit, lalu lawan terlempar.
 - Special memakai 25 meter, Ultimate 100. Tanpa meter, tombolnya tidak melakukan apa-apa.
 - Blok menahan serangan biasa. Special dan Ultimate tetap memberi sedikit chip damage, tetapi chip tidak bisa meng-KO.
+- Blok yang terus ditahan tidak punya celah di antara dua pukulan.
 - Grab menembus blok. Dua grab bersamaan saling melepas.
 
 ### Bantingan
@@ -32,11 +33,30 @@ Grab yang mengenai membuka bantingan khas petarungnya. Datanya ada di `throw` ti
 | Aeris | Terkam langit | dibawa terbang 2,5 m, lalu dihunjamkan | 108 | di depan |
 | Krok | Kincir rawa | kedua kaki ditangkap, diputar dua kali, lalu dilempar | 34 + 130 | paling jauh |
 | Pandu | Puntir tapak naga | pergelangan dipuntir sampai bersalto, lalu dihantam tapak | 44 + 66 | di depan |
+| Komo | Guntingan | pinggang digunting dengan kedua kaki sampai rebah, dikunci, lalu digigit | 40 + 14 + 20, ditambah racun | di depan |
+| Badra | Pikul gunung | dipikul di bahu, lalu ditindih dengan seluruh berat badan | 126 | dekat di depan |
+| Mao | Lontar punggung | diangkat dengan punggung, lalu dilontarkan terbalik | 40 + 70 | di belakang, posisi bertukar |
+| King | Double leg | kedua kaki disambar, dibanting telentang, lalu dihujani tinju | 46 + 12 + 12 + 34 | di depan |
+| Sisik | Roda sisik | dipeluk, digulung satu putaran bersama, lalu dilontarkan dari puncaknya | 30 + 26 + 60 | di depan |
+| Cili | Jepit kancil | leher dijepit kedua kaki sambil bertumpu tangan, lalu dibalik | 22 + 78 | di depan |
+| Kasu | Cengkeraman belati | dicengkeram dan diinjak dengan satu cakar, diangkat, lalu ditendang | 42 + 66 | jauh di depan |
 
 - Bantingan yang sudah dimulai tidak bisa dilepas atau diganggu, dan hanya pukulan terakhirnya yang bisa meng-KO.
 - Lawan yang jatuh kebal sampai berdiri, jadi tidak ada pukulan gratis sesudahnya.
 - Di dekat batas arena, pelemparnya yang mundur. Lawan tidak pernah keluar arena.
 - Kalau waktu habis di tengah bantingan, damage berhenti, tetapi gerakannya diselesaikan sampai lawan mendarat.
+
+### Ciri khas yang mengubah aturan
+| Petarung | Jurus | Aturannya | Cara melawannya |
+|---|---|---|---|
+| Komo | Special, Ultimate, dan bantingan | Racun: HP turun 1 tiap 5 tick (12 per detik) sampai racunnya habis. Terkena lagi mengisi ulang, tidak menumpuk. Racun tidak bisa meng-KO | Diblok, racunnya tidak masuk |
+| Badra | Special, Seruduk Cula | Satu pukulan ditahan: Badra tetap maju dan hanya menerima 60% damage-nya | Pukulan kedua menghentikannya. Grab dan gigitan Krok tidak bisa ditahan |
+| Mao | Special, Tangkis Rimba | Pukulan yang datang pada tick 3–18 ditepis tanpa kehilangan HP. Penyerangnya oleng 26 tick dan balasan Mao langsung keluar | Tunggu sampai jendelanya lewat, atau pakai Grab. Gigitan Krok juga tidak bisa ditepis |
+| King | Special, Hantam Gada | Blok tetap menerima 35% damage, sekitar tiga kali jurus lain. Tetap tidak bisa meng-KO lawan yang memblok | Ayunannya 25 tick: lompati, mundur, atau pukul lebih dulu |
+| Sisik | Special, Bola Sisik | Boleh dikeluarkan selagi bloknya masih tertahan pukulan. Kebal pada tick 0–14, dan bolanya mengenai mulai tick 12 | Berhenti di pukulan pertama, atau pakai Grab. Bola yang diblok atau dihindari mudah dihukum |
+| Cili | Heavy, Kaki kompas | Badannya merunduk pada tick 3–14, jadi serangan setinggi kepala lewat di atasnya | Serangan bawah dan sapuan tetap kena |
+| Cili | Special, Putaran Akal | Mundur dan kebal pada tick 2–13, lalu menendang maju | Tahan pukulan sampai ia selesai mundur, lalu blok |
+| Kasu | Hampir semua serangan | Jangkauan paling panjang. Sebagai gantinya tidak ada pukulan cepat atau Grab yang lebih lambat daripada miliknya | Masuk rapat; jangan berdiri di ujung kakinya |
 
 ## Petualangan
 ### Menjelajah
@@ -64,6 +84,8 @@ Memakai aturan ronde dan serangan yang sama, ditambah aturan arena di bawah ini.
 Seri dihitung belum menang: duelnya diulang.
 
 ## Terputus dan keluar
+Tabel ini berlaku untuk match lewat server. Pada HP vs HP, pertandingan juga menunggu 20 detik bila salah satu terputus, tetapi bila HP pembuat room keluar, room-nya ikut tutup.
+
 | Kejadian | Akibat |
 |---|---|
 | Koneksi putus atau halaman di-refresh saat match | Match dijeda, ada 20 detik untuk kembali ke match yang sama |

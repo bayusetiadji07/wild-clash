@@ -3,7 +3,7 @@
 ## Asal dan lisensi
 Seluruh model, rig, animasi, dan arena dibuat oleh kode di `tools/`. Tidak ada model, tekstur, atau animasi dari pihak lain.
 
-**Efek suara** dibuat dengan ElevenLabs Sound Effects v3, lalu dipotong, dicampur, dan diratakan kerasnya oleh `tools/sfx.ts`: serangan, auman tiap petarung, langkah kaki, dan suasana tiap wilayah. Hasilnya 87 berkas, 1,1 MB. Hak pakainya mengikuti paket akun ElevenLabs yang dipakai; periksa sebelum rilis komersial.
+**Efek suara** dibuat dengan ElevenLabs Sound Effects v3, lalu dipotong, dicampur, dan diratakan kerasnya oleh `tools/sfx.ts`: serangan, auman tiap petarung, langkah kaki, dan suasana tiap wilayah. Hasilnya 111 berkas, 1,4 MB. Hak pakainya mengikuti paket akun ElevenLabs yang dipakai; periksa sebelum rilis komersial.
 
 **Musik** disintesis saat game berjalan (`packages/client/src/game/audio.ts`).
 
@@ -40,32 +40,46 @@ npx tsx tools/sfx.ts                             # efek suara, butuh ffmpeg
 ## Ukuran saat ini
 | Berkas | Ukuran | Segitiga |
 |---|---|---|
-| `ragnar.glb` | 4,08 MB | 143.820 |
-| `ragnar.low.glb` | 1,91 MB | 53.192 |
-| `fenrir.glb` | 3,90 MB | 135.324 |
-| `fenrir.low.glb` | 1,85 MB | 49.968 |
-| `brutus.glb` | 3,77 MB | 131.480 |
-| `brutus.low.glb` | 1,78 MB | 48.460 |
-| `kitsune.glb` | 4,24 MB | 148.756 |
-| `kitsune.low.glb` | 1,98 MB | 54.536 |
-| `nox.glb` | 4,06 MB | 142.032 |
-| `nox.low.glb` | 1,92 MB | 53.016 |
-| `aeris.glb` | 4,10 MB | 134.916 |
-| `aeris.low.glb` | 2,07 MB | 51.536 |
-| `krok.glb` | 4,18 MB | 146.120 |
-| `krok.low.glb` | 1,98 MB | 54.564 |
-| `pandu.glb` | 4,05 MB | 141.392 |
-| `pandu.low.glb` | 1,94 MB | 53.424 |
+| `ragnar.glb` | 4,16 MB | 143.820 |
+| `ragnar.low.glb` | 1,98 MB | 53.192 |
+| `fenrir.glb` | 3,96 MB | 135.324 |
+| `fenrir.low.glb` | 1,91 MB | 49.968 |
+| `brutus.glb` | 3,84 MB | 131.480 |
+| `brutus.low.glb` | 1,85 MB | 48.460 |
+| `kitsune.glb` | 4,30 MB | 148.756 |
+| `kitsune.low.glb` | 2,04 MB | 54.536 |
+| `nox.glb` | 4,13 MB | 142.032 |
+| `nox.low.glb` | 1,99 MB | 53.016 |
+| `aeris.glb` | 4,19 MB | 134.916 |
+| `aeris.low.glb` | 2,16 MB | 51.536 |
+| `krok.glb` | 4,26 MB | 146.120 |
+| `krok.low.glb` | 2,06 MB | 54.564 |
+| `pandu.glb` | 4,12 MB | 141.392 |
+| `pandu.low.glb` | 2,01 MB | 53.424 |
+| `komo.glb` | 4,11 MB | 140.608 |
+| `komo.low.glb` | 1,98 MB | 51.852 |
+| `badra.glb` | 4,21 MB | 145.728 |
+| `badra.low.glb` | 2,02 MB | 54.660 |
+| `mao.glb` | 4,26 MB | 147.752 |
+| `mao.low.glb` | 2,01 MB | 53.796 |
+| `king.glb` | 4,39 MB | 141.914 |
+| `king.low.glb` | 2,26 MB | 53.702 |
+| `sisik.glb` | 4,44 MB | 147.832 |
+| `sisik.low.glb` | 2,15 MB | 53.048 |
+| `cili.glb` | 4,31 MB | 148.400 |
+| `cili.low.glb` | 1,94 MB | 49.660 |
+| `kasu.glb` | 3,54 MB | 111.756 |
+| `kasu.low.glb` | 1,86 MB | 42.976 |
 | `jungle-temple.glb` | 5,08 MB | 163.248 |
 | `lava-kingdom.glb` | 2,27 MB | 63.678 |
 | `neon-city.glb` | 1,83 MB | 38.574 |
 | `frozen-mountain.glb` | 3,42 MB | 69.164 |
-| `world-jungle-temple.glb` | 1,93 MB | 56.882 |
-| `world-neon-city.glb` | 1,67 MB | 48.726 |
-| `world-frozen-mountain.glb` | 1,82 MB | 51.038 |
-| `world-lava-kingdom.glb` | 1,99 MB | 57.689 |
+| `world-jungle-temple.glb` | 2,07 MB | 59.208 |
+| `world-lava-kingdom.glb` | 2,07 MB | 59.040 |
+| `world-neon-city.glb` | 1,74 MB | 49.869 |
+| `world-frozen-mountain.glb` | 1,96 MB | 53.425 |
 
-Tiap petarung juga punya `.mini.glb` (1,16–1,47 MB, paling banyak 26.464 segitiga) untuk bayangan di dunia jelajah.
+Tiap petarung juga punya `.mini.glb` (1,23–1,60 MB, paling banyak 26.464 segitiga) untuk bayangan di dunia jelajah.
 
 Hanya petarung, arena, dan wilayah yang dipakai yang dimuat.
 
@@ -93,10 +107,11 @@ Bantingan memakai dua klip. `throw` adalah gerakan pelemparnya, dengan penanda d
 ## Menambah petarung
 1. Tambah data di `packages/shared/src/characters.ts`, **di urutan paling akhir** karena urutannya dipakai di jaringan.
 2. Tambah bentuk di `tools/fighters.ts` dan gerakan di `tools/poses.ts`, atau taruh GLB jadi di `packages/client/public/assets/`.
-3. Tambah warna efek, nada suara, dan sendi pemukul di `packages/client/src/game/looks.ts`, serta warna `--c` di `styles.css`. Efek khas yang tersedia: hantaman tanah (`quake`), bayangan (`illusion`), menghilang (`vanish`), gelombang angin (`gust`), pusaran (`vortex`), dan roh naga (`dragon`). `cue` menambah suara pada tick tertentu.
+3. Tambah warna efek, nada suara, dan sendi pemukul di `packages/client/src/game/looks.ts`, serta warna `--c` di `styles.css`. Efek khas yang tersedia: hantaman tanah (`quake`), bayangan (`illusion`), menghilang (`vanish`), gelombang angin (`gust`), pusaran (`vortex`), semburan (`spit`), dan roh naga (`dragon`). `slam` memberi bunyi besi pada hantaman tanah. `skull` adalah letak dan jari-jari tengkorak, supaya kepala besar tidak tembus lantai saat terbanting. `cue` menambah suara pada tick tertentu.
    Bantingannya ditulis dengan `hurl(...)`; periksa dengan `npx tsx tools/throws.ts <id>`.
-4. Setel angka dengan `npx tsx tools/balance.ts 200 normal` dan `hard`.
-5. Jalankan `npm test`. Frame data, keseimbangan AI, rangka, klip, dan jumlah segitiga diperiksa otomatis.
+4. Beri tempat di Petualangan: babaknya di `story/story.ts` (termasuk `RAMP` dan perpindahan simpanan lama), naskahnya di `story/script.ts`, dan tempat berdirinya di `world/maps.ts`. Bangun ulang GLB wilayahnya.
+5. Setel angka dengan `npx tsx tools/balance.ts 200 normal` dan `hard`.
+6. Jalankan `npm test`. Frame data, keseimbangan AI, rangka, klip, dan jumlah segitiga diperiksa otomatis.
 
 ## Menambah arena
 1. Tambah ID dan nama di `packages/shared/src/arenas.ts`.

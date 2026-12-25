@@ -10,6 +10,8 @@ function ready(a: string, b: string, x0 = -0.45, x1 = 0.45) {
 }
 const hold = (id: string) => CHARACTERS[id].moves.throw.hold!;
 const sum = (id: string) => CHARACTERS[id].moves.throw.hits.reduce((a, h) => a + h.damage, 0);
+/** HP yang hilang karena bantingannya sendiri, tanpa racun yang terkuras sesudahnya. */
+const lost = (id: string, f: MatchState['f'][number]) => MAX_HP - f.hp - (Math.max(...CHARACTERS[id].moves.throw.hits.map((h) => h.venom ?? 0)) - f.venom);
 /** Menjalankan satu Grab sampai pelemparnya bebas. `each` dipanggil sesudah tiap tick. */
 function hurl(s: MatchState, each: (s: MatchState, ev: SimEvent[]) => void = () => {}, spam = 0, by: 0 | 1 = 0) {
   const ev: SimEvent[] = [];
@@ -25,7 +27,7 @@ describe.each(CHARACTER_IDS)('bantingan %s', (id) => {
   it('mengenai semua lawan dengan damage penuh, lalu menjatuhkannya di dalam arena', () => {
     for (const foe of CHARACTER_IDS) {
       const s = ready(id, foe), ev = hurl(s);
-      expect(MAX_HP - s.f[1].hp, foe).toBe(sum(id));
+      expect(lost(id, s.f[1]), foe).toBe(sum(id));
       expect(ev.filter((e) => e.type === 'seize')).toHaveLength(1); expect(ev.filter((e) => e.type === 'down')).toHaveLength(1);
       expect(s.f[0].y).toBe(0); expect(s.f[1].y).toBe(0); expect(['knockdown', 'getup', 'idle']).toContain(s.f[1].status);
       expect(s.f[0].bestCombo).toBe(1);
@@ -50,17 +52,17 @@ describe.each(CHARACTER_IDS)('bantingan %s', (id) => {
     for (const [x0, x1] of [[ARENA_HALF - 0.8, ARENA_HALF], [-ARENA_HALF, 0.8 - ARENA_HALF]]) {
       const s = ready(id, 'krok', x0, x1);
       hurl(s, () => { for (const f of s.f) expect(Math.abs(f.x)).toBeLessThanOrEqual(ARENA_HALF + 1e-9); });
-      expect(MAX_HP - s.f[1].hp).toBe(sum(id));
+      expect(lost(id, s.f[1])).toBe(sum(id));
     }
   });
   it('tidak bisa disambung pukulan gratis sesudahnya', () => {
     for (const mash of [IN.LIGHT, IN.HEAVY, IN.SPECIAL, IN.DOWN | IN.HEAVY, IN.RIGHT, IN.LEFT]) {
-      const s = ready(id, 'nox'); s.f[0].meter = 100; let left = MAX_HP;
+      const s = ready(id, 'nox'); s.f[0].meter = 100; let left = 0;
       for (let i = 0, free = false; i < 240 && !free; i++) {
         const press = i === 0 ? IN.GRAB : i > 8 && i % 3 === 0 ? mash : i > 8 && mash >= IN.LIGHT ? (s.f[1].x > s.f[0].x ? IN.RIGHT : IN.LEFT) : i > 8 ? mash : 0;
-        step(s, [press, 0]); left = s.f[1].hp; free = i > 12 && s.f[1].status === 'idle';
+        step(s, [press, 0]); left = lost(id, s.f[1]); free = i > 12 && s.f[1].status === 'idle';
       }
-      expect(MAX_HP - left, `tombol ${mash}`).toBe(sum(id));
+      expect(left, `tombol ${mash}`).toBe(sum(id));
     }
   });
   it('hanya pukulan terakhir yang bisa meng-KO, dan ronde berikutnya mulai bersih', () => {
@@ -89,10 +91,12 @@ describe('gaya bantingan', () => {
     for (const pick of [(c: string) => CHARACTERS[c].moves.throw.label, (c: string) => CHARACTERS[c].moves.throw.note, (c: string) => JSON.stringify(hold(c).path)]) expect(new Set(CHARACTER_IDS.map(pick)).size).toBe(CHARACTER_IDS.length);
   });
   it('ciri khasnya benar-benar terjadi', () => {
-    expect(CHARACTER_IDS.filter((c) => end[c].gap < 0).sort()).toEqual(['kitsune', 'nox']); // bertukar sisi
+    expect(CHARACTER_IDS.filter((c) => end[c].gap < 0).sort()).toEqual(['kitsune', 'mao', 'nox']); // bertukar sisi
     expect(CHARACTER_IDS.reduce((a, b) => (Math.abs(end[a].gap) > Math.abs(end[b].gap) ? a : b))).toBe('krok'); // terjauh
     expect(CHARACTER_IDS.reduce((a, b) => (CHARACTERS[a].moves.throw.total < CHARACTERS[b].moves.throw.total ? a : b))).toBe('fenrir'); // tercepat
-    expect(CHARACTER_IDS.filter((c) => hold(c).lift)).toEqual(['aeris']); // ikut terbang
+    expect(CHARACTER_IDS.filter((c) => hold(c).lift)).toEqual(['aeris', 'badra']); // ikut naik
+    const top = (c: string) => Math.max(...hold(c).lift!.map((p) => p[1])); expect(top('aeris')).toBeGreaterThan(top('badra') * 2); // yang satu terbang, yang satu melompat
+    expect(CHARACTER_IDS.filter((c) => CHARACTERS[c].moves.throw.hits.some((h) => h.venom))).toEqual(['komo']);
     expect(CHARACTERS.ragnar.moves.throw.hits).toHaveLength(3);
   });
 });

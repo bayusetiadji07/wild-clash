@@ -1,5 +1,5 @@
 /** State UI dan aksi aplikasi. Terpisah dari simulasi: hanya perubahan layar dan lobby yang lewat sini. */
-import { ARENAS, ARENA_IDS, CHARACTERS, CHARACTER_IDS, type Difficulty, type LanInfo, type LobbyState, type MatchResult, type Profile, type SimEvent } from '@wild-clash/shared';
+import { ARENAS, ARENA_IDS, CHARACTERS, CHARACTER_IDS, checkName, guestName, type Difficulty, type LanInfo, type LobbyState, type MatchResult, type Profile, type SimEvent } from '@wild-clash/shared';
 import { useSyncExternalStore } from 'react';
 import { audio, type Sfx } from './game/audio.ts';
 import { input } from './game/input.ts';
@@ -13,8 +13,9 @@ import { WorldSession } from './world/session.ts';
 import { createWorld, revive, takenMask, type World, type WorldEvent, type WorldInput } from './world/sim.ts';
 import { invited } from './invite.ts';
 import { Net, ONLINE, OnlineSession, fetchHistory, fetchLan, fetchProfile, guestSession, renameGuest, type Guest } from './net.ts';
+import { hostRoom, joinRoom, lastSeat, type Me } from './peer.ts';
 
-export type Screen = 'boot' | 'menu' | 'training' | 'private' | 'quick' | 'lan' | 'lobby' | 'battle' | 'fighters' | 'profile' | 'settings' | 'story' | 'scene' | 'world';
+export type Screen = 'boot' | 'menu' | 'training' | 'private' | 'quick' | 'lan' | 'phone' | 'lobby' | 'battle' | 'fighters' | 'profile' | 'settings' | 'story' | 'scene' | 'world';
 export interface Settings { sfx: number; music: number; mute: boolean; quality: Quality | 'auto' }
 export interface ResultView { winner: number; mySlot: number; names: string[]; chars: string[]; stats: { dealt: number; bestCombo: number }[]; rounds: number[]; reason: MatchResult['reason']; online: boolean; story?: boolean }
 /** `at` babak yang sedang dihadapi; `chapter` wilayah yang dilihat atau dijelajahi; `route` = peta wilayah terbuka, bukan pilihan petarung; `fighting` = pertandingan ini bagian cerita. */
@@ -22,6 +23,8 @@ export interface StoryState { save: Save; at: number; chapter: number; route: bo
 export interface AppState {
   screen: Screen; progress: number; bootError: string | null;
   guest: Guest | null; guestError: string | null;
+  /** Identitas untuk HP lawan HP; dibuat di HP ini, tanpa server. */
+  me: Me;
   /** Alamat dan room terbuka di jaringan ini; null bila servernya bukan tuan rumah lokal. */
   lan: LanInfo | null; lanError: string | null;
   settings: Settings; effectiveQuality: Quality;
@@ -34,8 +37,16 @@ export interface AppState {
   fallen: boolean;
 }
 const saved = (() => { try { return JSON.parse(localStorage.getItem('wc.settings') ?? '{}'); } catch { return {}; } })();
+const ME_KEY = 'wc.me';
+function loadMe(): Me {
+  try { const m = JSON.parse(localStorage.getItem(ME_KEY) ?? ''); if (typeof m.id === 'string' && 'name' in checkName(m.name)) return { id: m.id, name: m.name }; } catch { /* baru pertama kali */ }
+  const me = { id: Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''), name: guestName((n) => Math.floor(Math.random() * n)) };
+  saveMe(me);
+  return me;
+}
+function saveMe(me: Me) { try { localStorage.setItem(ME_KEY, JSON.stringify(me)); } catch { /* berlaku sampai halaman ditutup */ } }
 let S: AppState = {
-  screen: 'boot', progress: 0, bootError: null, guest: null, guestError: null, lan: null, lanError: null,
+  screen: 'boot', progress: 0, bootError: null, guest: null, guestError: null, me: loadMe(), lan: null, lanError: null,
   settings: { sfx: 0.8, music: 0.5, mute: false, quality: 'auto', ...saved }, effectiveQuality: 'high',
   lobby: null, slot: 0, link: 'ok', ping: 0, busy: false, error: null,
   training: { me: 'ragnar', ai: 'fenrir', level: 'normal', arena: ARENA_IDS[0] },
@@ -261,6 +272,12 @@ const guarded = async (f: () => Promise<unknown>) => {
   finally { set({ busy: false }); }
 };
 
+const direct = async (open: Parameters<typeof net.enter>[0]) => {
+  if (S.busy) return;
+  set({ busy: true, error: null });
+  try { await net.enter(open); } catch (e) { set({ error: (e as Error).message }); } finally { set({ busy: false }); }
+};
+
 export const actions = {
   go, sfx,
   clearError: () => set({ error: null }),
@@ -295,6 +312,9 @@ export const actions = {
       set({ progress: 1, screen: 'menu' });
       const link = invited(location.search);
       if (link) window.history.replaceState(null, '', location.pathname); // muat ulang tidak boleh bergabung dua kali
+      const seat = lastSeat();
+      if (seat) { set({ loading: true }); await direct((on) => joinRoom(S.me, seat.code, on, seat.n)); if (S.screen !== 'battle') set({ loading: !!S.lobby && S.lobby.phase === 'match' }); return; }
+      if (link?.phone) { go('phone'); if (link.room) await actions.joinPhone(link.room); return; }
       if (!S.guest || await net.resume(S.guest) || !link) return;
       go(S.lan ? 'lan' : 'private');
       if (link.room) await actions.joinRoom(link.room);
@@ -357,6 +377,10 @@ export const actions = {
 
   createRoom: (room: 'private' | 'lan' = 'private') => guarded(() => net.create(S.guest!, room)),
   joinRoom: (code: string) => guarded(() => net.join(S.guest!, code)),
+  hostPhone: () => direct((on) => hostRoom(S.me, on)),
+  joinPhone: (code: string) => direct((on) => joinRoom(S.me, code, on)),
+  /** Nama untuk HP lawan HP. Mengembalikan alasan bila ditolak. */
+  nameMe(raw: string): string | null { const n = checkName(raw); if ('error' in n) return n.error; const me = { ...S.me, name: n.name }; saveMe(me); set({ me }); return null; },
   quickMatch: () => guarded(async () => { go('quick'); try { await net.quick(S.guest!); } catch (e) { go('menu'); throw e; } }),
   async leaveRoom(to: Screen = 'menu') {
     matchId = '';
